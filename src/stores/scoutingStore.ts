@@ -20,6 +20,7 @@ interface ScoutingStore {
   resetForNewSet: () => void;
   toggleSetEnd: (id: number) => RallyDisplayData[];
   removeRally: (id: number) => RallyDisplayData[];
+  reset: () => void;
 }
 
 export const useScoutingStore = create<ScoutingStore>((set, get) => ({
@@ -38,6 +39,8 @@ export const useScoutingStore = create<ScoutingStore>((set, get) => ({
   setRallyStartTimestamp: (timestamp) => set({ rallyStartTimestamp: timestamp }),
   resetForNewRally: () => set({ currentCode: "", rallyStartTimestamp: null }),
   resetForNewSet: () => set({ leftScore: 0, rightScore: 0, currentCode: "", rallyStartTimestamp: null }),
+  reset: () =>
+    set({ rallies: [], leftScore: 0, rightScore: 0, currentSet: 1, currentCode: "", rallyStartTimestamp: null }),
   toggleSetEnd: (id) => {
     const toggled = get().rallies.map((r) => (r.id === id ? { ...r, set_end: !r.set_end } : r));
     const { rallies, leftScore, rightScore, currentSet } = recomputeRallies(toggled);

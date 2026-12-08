@@ -6,6 +6,7 @@ import ScoutingPanel from "./components/ScoutingPanel/ScoutingPanel";
 import CodesHistory from "./components/CodesHistory/CodesHistory";
 import { useGameStore } from "./stores/gameStore";
 import { useSettingsStore } from "./stores/settingsStore";
+import logo from "./assets/logo.png";
 import "./App.css";
 
 function App() {
@@ -31,6 +32,17 @@ function App() {
     <div className="h-screen w-screen bg-zinc-950 flex flex-col overflow-hidden">
       <TopMenu />
 
+      {!currentGame ? (
+        <div className="flex-1 flex items-center justify-center gap-8 select-none">
+          <img src={logo} alt="Scout Trainer" className="w-48 h-48 object-contain shrink-0" draggable={false} />
+          <div className="flex flex-col gap-2">
+            <h1 className="text-5xl font-bold text-zinc-100 tracking-tight">Scout Trainer</h1>
+            <p className="text-base text-zinc-400">
+              Created with <span className="text-red-500">♥</span> by Rayen Mhamdi
+            </p>
+          </div>
+        </div>
+      ) : (
       <div className="flex-1 flex overflow-hidden min-h-0">
         {/* Left Column: Video + Scouting */}
         <div data-fullscreen-root className="flex-1 flex flex-col min-w-0 max-w-[80%] overflow-hidden bg-zinc-950 [&:fullscreen]:max-w-none">
@@ -51,6 +63,7 @@ function App() {
           />
         </div>
       </div>
+      )}
     </div>
   );
 }

@@ -15,12 +15,14 @@ const OpenGameDialog: React.FC<OpenGameDialogProps> = ({ isOpen, onClose }) => {
   const [games, setGames] = useState<Game[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [search, setSearch] = useState("");
   
   const setCurrentGame = useGameStore((state) => state.setCurrentGame);
   const { setRallies, setScores, setCurrentSet } = useScoutingStore();
 
   useEffect(() => {
     if (isOpen) {
+      setSearch("");
       loadGames();
     }
   }, [isOpen]);
@@ -113,6 +115,9 @@ const OpenGameDialog: React.FC<OpenGameDialogProps> = ({ isOpen, onClose }) => {
 
   if (!isOpen) return null;
 
+  const query = search.trim().toLowerCase();
+  const filteredGames = query ? games.filter((g) => g.name.toLowerCase().includes(query)) : games;
+
   return (
     <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
       <div className="bg-zinc-800 rounded-lg shadow-xl w-[500px] max-h-[600px] p-6 border border-zinc-700 flex flex-col">
@@ -132,14 +137,25 @@ const OpenGameDialog: React.FC<OpenGameDialogProps> = ({ isOpen, onClose }) => {
           </div>
         )}
 
-        <div className="flex-1 overflow-y-auto">
+        <input
+          type="text"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder="Search by game title..."
+          autoFocus
+          className="mb-3 w-full px-3 py-2 bg-zinc-900 border border-zinc-600 rounded text-white placeholder-zinc-500 focus:outline-none focus:border-blue-500"
+        />
+
+        <div className="max-h-[290px] overflow-y-auto pr-1">
           {loading ? (
             <div className="text-center text-zinc-400 py-8">Loading games...</div>
           ) : games.length === 0 ? (
             <div className="text-center text-zinc-400 py-8">No games found</div>
+          ) : filteredGames.length === 0 ? (
+            <div className="text-center text-zinc-400 py-8">No games match your search</div>
           ) : (
             <div className="space-y-2">
-              {games.map((game) => (
+              {filteredGames.map((game) => (
                 <button
                   key={game.id}
                   onClick={() => handleOpenGame(game)}

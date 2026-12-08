@@ -50,19 +50,10 @@ const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
       }
     };
 
-    // Space toggles play/pause, except when typing in dialog fields
+    // Ctrl+Space toggles play/pause (plain Space is a valid character in codes)
     React.useEffect(() => {
       const onKeyDown = (e: KeyboardEvent) => {
-        if (e.code !== "Space" || !videoPath) return;
-        const target = e.target as HTMLElement;
-        const textTypes = ["text", "search", "number", "password", "email", "url", "tel"];
-        const isOtherField =
-          (target.tagName === "INPUT" &&
-            !target.hasAttribute("data-scouting-input") &&
-            textTypes.includes((target as HTMLInputElement).type)) ||
-          target.tagName === "TEXTAREA" ||
-          target.tagName === "SELECT";
-        if (isOtherField) return;
+        if (e.code !== "Space" || !e.ctrlKey || !videoPath) return;
         e.preventDefault();
         const video = videoRef.current;
         if (!video) return;

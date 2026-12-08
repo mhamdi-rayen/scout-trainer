@@ -20,7 +20,8 @@ pub fn run() {
             commands::filesystem::ensure_scout_trainer_dir,
             commands::filesystem::read_settings,
             commands::filesystem::write_settings,
-            commands::media::read_video_file
+            commands::media::read_video_file,
+            commands::media::open_helper
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
