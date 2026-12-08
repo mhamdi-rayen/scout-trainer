@@ -20,6 +20,28 @@ That's all. Scout Trainer is the simplest thing I could build to help me, and an
 
 Be honest with yourself though: you still need someone experienced to tell you whether your codes are right. Scout Trainer **does not replace** DataVolley or VolleyStation. It's a training companion that helps you practice before you step into the professional tools.
 
+## Screenshots
+
+**Home screen** - start a new game or open a saved one.
+
+![Home screen](screenshots/main.png)
+
+**New game** - pick a video and give the game a name. The video is copied next to your codes.
+
+![New game](screenshots/newgame.png)
+
+**Open game** - resume any previously saved game.
+
+![Open game](screenshots/opengame.png)
+
+**Scouting** - the video player with slow-motion and jump controls, the code input, and the rally history with the live score.
+
+![Scouting](screenshots/scouting.png)
+
+**Settings** - key mappings, point-team keys and the jump durations.
+
+![Settings](screenshots/settings.png)
+
 ## Features
 
 - Load a match video, played from disk (no upload, fully offline)
