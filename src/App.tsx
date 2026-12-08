@@ -1,0 +1,58 @@
+import { useEffect, useRef, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import TopMenu from "./components/TopMenu/TopMenu";
+import VideoPlayer from "./components/VideoPlayer/VideoPlayer";
+import ScoutingPanel from "./components/ScoutingPanel/ScoutingPanel";
+import CodesHistory from "./components/CodesHistory/CodesHistory";
+import { useGameStore } from "./stores/gameStore";
+import { useSettingsStore } from "./stores/settingsStore";
+import "./App.css";
+
+function App() {
+  const currentGame = useGameStore((state) => state.currentGame);
+  const loadSettings = useSettingsStore((state) => state.loadSettings);
+  const [currentVideoTime, setCurrentVideoTime] = useState(0);
+  const videoRef = useRef<HTMLVideoElement>(null);
+
+  useEffect(() => {
+    // Initialize games directory and load settings
+    invoke("ensure_games_dir").catch(console.error);
+    loadSettings().catch(console.error);
+  }, [loadSettings]);
+
+  const handleSeekTo = (time: number) => {
+    if (videoRef.current) {
+      videoRef.current.currentTime = time;
+      setCurrentVideoTime(time);
+    }
+  };
+
+  return (
+    <div className="h-screen w-screen bg-zinc-950 flex flex-col overflow-hidden">
+      <TopMenu />
+
+      <div className="flex-1 flex overflow-hidden min-h-0">
+        {/* Left Column: Video + Scouting */}
+        <div data-fullscreen-root className="flex-1 flex flex-col min-w-0 max-w-[80%] overflow-hidden bg-zinc-950 [&:fullscreen]:max-w-none">
+          <div className="flex-1 min-h-0 overflow-hidden">
+            <VideoPlayer
+              videoPath={currentGame?.videoPath}
+              onTimeUpdate={setCurrentVideoTime}
+              ref={videoRef}
+            />
+          </div>
+          <ScoutingPanel currentVideoTime={currentVideoTime} />
+        </div>
+
+        {/* Right Column: Codes History */}
+        <div className="w-[20%] min-w-[300px] flex flex-col overflow-hidden">
+          <CodesHistory
+            onSeekTo={handleSeekTo}
+          />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export default App;

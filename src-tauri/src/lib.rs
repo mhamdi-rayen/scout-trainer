@@ -1,0 +1,28 @@
+mod commands;
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .invoke_handler(tauri::generate_handler![
+            commands::games::list_games,
+            commands::games::create_game,
+            commands::games::open_game,
+            commands::games::delete_game,
+            commands::scouting::append_rally,
+            commands::scouting::append_set_end,
+            commands::scouting::read_codes_file,
+            commands::scouting::write_codes_file,
+            commands::filesystem::ensure_games_dir,
+            commands::filesystem::get_games_dir,
+            commands::filesystem::list_game_files,
+            commands::filesystem::get_settings_path,
+            commands::filesystem::ensure_scout_trainer_dir,
+            commands::filesystem::read_settings,
+            commands::filesystem::write_settings,
+            commands::media::read_video_file
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running tauri application");
+}
+
