@@ -5,6 +5,7 @@ export interface Game {
   created_at: number;
   path: string;
   videoPath?: string;
+  video_path?: string;
 }
 
 export interface GameState {

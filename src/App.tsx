@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { getVersion } from "@tauri-apps/api/app";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import TopMenu from "./components/TopMenu/TopMenu";
 import VideoPlayer from "./components/VideoPlayer/VideoPlayer";
 import ScoutingPanel from "./components/ScoutingPanel/ScoutingPanel";
@@ -13,7 +15,17 @@ function App() {
   const currentGame = useGameStore((state) => state.currentGame);
   const loadSettings = useSettingsStore((state) => state.loadSettings);
   const [currentVideoTime, setCurrentVideoTime] = useState(0);
+  const [version, setVersion] = useState("");
   const videoRef = useRef<HTMLVideoElement>(null);
+
+  useEffect(() => {
+    getVersion()
+      .then((v) => {
+        setVersion(v);
+        return getCurrentWindow().setTitle(`Scout Trainer v${v}`);
+      })
+      .catch(console.error);
+  }, []);
 
   useEffect(() => {
     // Initialize games directory and load settings
@@ -36,7 +48,10 @@ function App() {
         <div className="flex-1 flex items-center justify-center gap-8 select-none">
           <img src={logo} alt="Scout Trainer" className="w-48 h-48 object-contain shrink-0" draggable={false} />
           <div className="flex flex-col gap-2">
-            <h1 className="text-5xl font-bold text-zinc-100 tracking-tight">Scout Trainer</h1>
+            <h1 className="text-5xl font-bold text-zinc-100 tracking-tight">
+              Scout Trainer
+              {version && <span className="ml-3 text-2xl font-medium text-zinc-400">v{version}</span>}
+            </h1>
             <p className="text-base text-zinc-400">
               Created with <span className="text-red-500">♥</span> by Rayen Mhamdi
             </p>
