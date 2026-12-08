@@ -1,22 +1,24 @@
-﻿# Scout Trainer
+# Scout Trainer
 
 A free, open-source, offline desktop app to **learn volleyball scouting**: type codes, see the list of codes you entered, and watch the match video at slow speed.
 
-> Created with â¤ by Rayen Mhamdi
+> Created with ❤ by Rayen Mhamdi
 
 ## Why this tool exists
 
-I'm learning volleyball scouting. Professional tools like **DataVolley** and **VolleyStation** are very expensive, and my goal was also to learn how to code, so I built my own.
+I'm at the very beginning of my volleyball scouting journey, and like every beginner I hit a wall quickly: the professional tools, **DataVolley** and **VolleyStation**, are expensive, and I wasn't ready to pay that much just to find out whether I could learn scouting.
 
-What a learner really needs is simple:
+I also had a second goal: I wanted to learn how to code. So instead of waiting for the "right" tool, I decided to build the one I wished I had.
 
-1. An **input** where you can type scouting codes.
-2. A **list of the codes** already entered.
-3. A **video player that runs slowly** (0.1x, 0.25x...), which is surprisingly hard to do in DataVolley or VolleyStation.
+When I thought about what a learner really needs, it came down to three things:
 
-Scout Trainer is the easiest solution I could build to help anyone learn how to scout.
+1. A place to **type codes**.
+2. A **list of the codes** I already entered, so I can review them.
+3. A **video that plays slowly**. Watching a rally at 0.25x is how you really see a touch, and it is surprisingly hard to do comfortably in DataVolley or VolleyStation.
 
-**Important:** to learn properly you still need someone experienced who can tell you whether your codes are correct. Scout Trainer **does not replace** professional tools like DataVolley or VolleyStation. It is a training companion.
+That's all. Scout Trainer is the simplest thing I could build to help me, and anyone else in the same spot, learn how to scout.
+
+Be honest with yourself though: you still need someone experienced to tell you whether your codes are right. Scout Trainer **does not replace** DataVolley or VolleyStation. It's a training companion that helps you practice before you step into the professional tools.
 
 ## Features
 
@@ -33,8 +35,8 @@ Scout Trainer is the easiest solution I could build to help anyone learn how to 
 | --- | --- |
 | Play / pause | `Space` |
 | Speed buttons | `Ctrl` + `1`..`5` |
-| Small jump back / forward | `Shift` + `â†` / `â†’` |
-| Large jump back / forward | `Ctrl` + `â†` / `â†’` |
+| Small jump back / forward | `Shift` + `←` / `→` |
+| Large jump back / forward | `Ctrl` + `←` / `→` |
 | Full screen | `F11` |
 
 Typing anywhere focuses the code input.
@@ -43,10 +45,10 @@ Typing anywhere focuses the code input.
 
 ```
 Documents\ScoutTrainer\
-â”œâ”€â”€ settings.json
-â””â”€â”€ games\<timestamp>_<id>_<name>\
-    â”œâ”€â”€ <video copy>
-    â””â”€â”€ codes.txt
+├── settings.json
+└── games\<timestamp>_<id>_<name>\
+    ├── <video copy>
+    └── codes.txt
 ```
 
 ## Getting started (development)
@@ -56,7 +58,7 @@ Documents\ScoutTrainer\
 - Windows 10/11 (other platforms may work with Tauri but are untested)
 - [Node.js](https://nodejs.org/) 18+ (includes npm)
 - [Rust](https://rustup.rs/) (stable toolchain; make sure `%USERPROFILE%\.cargo\bin` is on your `PATH`)
-- Microsoft C++ Build Tools ("Desktop development with C++") - see the [Tauri prerequisites](https://tauri.app/start/prerequisites/)
+- Microsoft C++ Build Tools ("Desktop development with C++"), see the [Tauri prerequisites](https://tauri.app/start/prerequisites/)
 - Microsoft Edge WebView2 runtime (already installed on Windows 11)
 - Optional, for the installer: [Inno Setup](https://jrsoftware.org/isinfo.php)
 
@@ -64,7 +66,7 @@ Documents\ScoutTrainer\
 
 ```bash
 git clone https://github.com/mhamdi-rayen/scout-trainer.git
-cd ScoutTrainer
+cd scout-trainer
 npm install
 npm run dev
 ```
@@ -109,53 +111,4 @@ Contributions are welcome!
 
 ## License
 
-This project is open source and **will stay open source forever**. Add a `LICENSE` file (MIT is a good fit) to make this official.
-
-## Publishing the exe as a GitHub release
-
-### Manually
-
-1. Build: `npm run build` (and optionally compile the installer)
-2. On GitHub, go to **Releases â†’ Draft a new release**
-3. Create a tag such as `v0.1.0`, add notes
-4. Drag `scout-trainer.exe` and/or `ScoutTrainer-Setup-0.1.0.exe` into the assets box and publish
-
-### Automatically with GitHub Actions
-
-Create `.github/workflows/release.yml`:
-
-```yaml
-name: Release
-on:
-  push:
-    tags: ["v*"]
-permissions:
-  contents: write
-jobs:
-  build:
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 20
-      - uses: dtolnay/rust-toolchain@stable
-      - run: npm ci
-      - run: npm run build
-      - name: Build installer
-        run: iscc installer.iss
-      - uses: softprops/action-gh-release@v2
-        with:
-          files: |
-            src-tauri/target/release/scout-trainer.exe
-            installer-output/*.exe
-```
-
-Then publish with:
-
-```bash
-git tag v0.1.0
-git push origin v0.1.0
-```
-
-If `iscc` is not found on the runner, install it first with `choco install innosetup -y`.
+This project is open source and **will stay open source forever**. See the [LICENSE](LICENSE) file.
