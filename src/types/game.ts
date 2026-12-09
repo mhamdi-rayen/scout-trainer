@@ -6,6 +6,7 @@ export interface Game {
   path: string;
   videoPath?: string;
   video_path?: string;
+  video_found?: boolean;
 }
 
 export interface GameState {

@@ -24,11 +24,11 @@ Be honest with yourself though: you still need someone experienced to tell you w
 
 ## Screenshots
 
-**Home screen** - start a new game or open a saved one.
+**Home screen** - open the **Games** menu to start a new game or open a saved one, or go to **Highlights**.
 
 ![Home screen](screenshots/main.png)
 
-**New game** - pick a video and give the game a name. The video is copied next to your codes.
+**New game** - pick a video and give the game a name. The video stays where it is; the game only remembers its location. If you later move or rename the video, Scout Trainer asks you to locate it when you open the game.
 
 ![New game](screenshots/newgame.png)
 
@@ -44,6 +44,18 @@ Be honest with yourself though: you still need someone experienced to tell you w
 
 ![Settings](screenshots/settings.png)
 
+## Highlights
+
+Click **Highlights** in the top menu to open the studio and turn rallies into a highlight video:
+
+1. **Rally library** (left) - every game with its rallies. Filter by game, code, set or the team that won the point. Double-click a rally (or tick several and click "Add selected") to add it to the reel.
+2. **Preview** (center) - plays the selected clip with the code shown at the bottom of the video.
+3. **Clip settings** (right) - seconds before and after the rally, what the overlay shows (code, set and score, game name, custom text), with "apply to all clips".
+4. **Reel** (bottom) - drag clips to reorder them (or `Ctrl` + `←` / `→`), `Delete` removes the selected clip, "Play reel" plays everything in order.
+5. **Export video** - pick where to save the MP4, the quality (720p or 1080p) and whether the code overlay is burned in. A progress bar shows the export and it can be cancelled.
+
+Reels are saved automatically; open, create or delete them from **Reels**. Videos are created on your computer with FFmpeg, nothing is uploaded.
+
 ## Features
 
 - Load a match video, played from disk (no upload, fully offline)
@@ -53,6 +65,8 @@ Be honest with yourself though: you still need someone experienced to tell you w
 - Click any rally to jump straight to that moment in the video
 - Right-click a rally to mark/unmark end of set or remove it
 - Games and settings are saved in `Documents\ScoutTrainer`
+- Highlights studio: pick rallies from any game, preview them with the code overlay and export one MP4 video
+- Opens maximized; the top menu has **Games** (New / Open / Close Game) and **Highlights**
 
 ### Shortcuts
 
@@ -71,10 +85,12 @@ Typing anywhere focuses the code input.
 ```
 Documents\ScoutTrainer\
 ├── settings.json
-└── games\<timestamp>_<id>_<name>\
-    ├── <video copy>
-    └── codes.txt
+├── games\<timestamp>_<id>_<name>\
+│   └── codes.txt        (line 1: video path, then one JSON line per rally / set end)
+└── highlights\<id>.json (saved highlight reels)
 ```
+
+Exported highlight videos are saved wherever you choose.
 
 ## Getting started (development)
 
@@ -92,10 +108,13 @@ Documents\ScoutTrainer\
 git clone https://github.com/mhamdi-rayen/scout-trainer.git
 cd scout-trainer
 npm install
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\fetch-ffmpeg.ps1
 npm run dev
 ```
 
 The first run compiles the Rust backend and takes a few minutes. Restart your terminal after installing Rust if `cargo` is not found.
+
+`scripts\fetch-ffmpeg.ps1` downloads the LGPL FFmpeg build (about 55 MB) into `src-tauri\ffmpeg\` (ignored by git). It's only needed to export highlight videos; everything else works without it.
 
 ### Build the release exe
 
@@ -103,14 +122,15 @@ The first run compiles the Rust backend and takes a few minutes. Restart your te
 npm run build
 ```
 
-Output: `src-tauri\target\release\scout-trainer.exe`. Keep `helper.pdf` next to the exe so the Help button works.
+Output: `src-tauri\target\release\scout-trainer.exe`. Keep `helper.pdf` and `ffmpeg.exe` (from `src-tauri\ffmpeg\`) next to the exe so the Help button and the highlight export work.
 
-Releases are built by `.github/workflows/release.yml`. It publishes a portable ZIP (`scout-trainer.exe` signed with SignPath + `helper.pdf`) on GitHub, and builds the Microsoft Store MSIX (manifest in `msix/AppxManifest.xml`), which the Store signs.
+Releases are built by `.github/workflows/release.yml`. It publishes a portable ZIP (`scout-trainer.exe` signed with SignPath, `ffmpeg.exe`, `FFmpeg-LICENSE.txt` and `helper.pdf`) on GitHub, and builds the Microsoft Store MSIX (manifest in `msix/AppxManifest.xml`) with the same files, which the Store signs.
 
 ## Project structure
 
-- `src/` - React + TypeScript + Tailwind UI (components, stores, hooks, utils)
-- `src-tauri/` - Rust backend (file system, game/codes persistence)
+- `src/` - React + TypeScript + Tailwind UI (components, stores, hooks, utils); the studio is in `src/components/Highlights/`
+- `src-tauri/` - Rust backend (file system, game/codes persistence, highlight projects and FFmpeg export)
+- `scripts/` - `fetch-ffmpeg.ps1`, used for development and by the release workflow
 - `msix/` - MSIX package manifest template
 
 ## Ideas / roadmap
@@ -130,6 +150,8 @@ Contributions are welcome!
 ## License
 
 This project is open source and **will stay open source forever**. See the [LICENSE](LICENSE) file.
+
+Highlight videos are created with [FFmpeg](https://ffmpeg.org/), licensed under the LGPL v2.1 or later. Scout Trainer ships an unmodified LGPL build from [BtbN/FFmpeg-Builds](https://github.com/BtbN/FFmpeg-Builds) as a separate `ffmpeg.exe` and runs it as its own program. Its license is in `FFmpeg-LICENSE.txt`, and its source code is available at https://ffmpeg.org/download.html.
 
 ## Thank you
 

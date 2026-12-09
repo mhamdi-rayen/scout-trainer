@@ -2,7 +2,7 @@ import React, { forwardRef, useState } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { useVideo } from "../../hooks/useVideo";
 import { useSettingsStore } from "../../stores/settingsStore";
-import { Play, Pause, Maximize } from "lucide-react";
+import { Play, Pause, Maximize, Minimize } from "lucide-react";
 
 interface VideoPlayerProps {
   videoPath?: string;
@@ -18,6 +18,7 @@ const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
     const [duration, setDuration] = useState(0);
     const [playbackRate, setPlaybackRateState] = useState(1.0);
     const [playing, setPlaying] = useState(false);
+    const [isFullscreen, setIsFullscreen] = useState(!!document.fullscreenElement);
     const [videoSrc, setVideoSrc] = useState<string>("");
     const containerRef = React.useRef<HTMLDivElement>(null);
     const keyboardConfig = useSettingsStore((state) => state.keyboardConfig);
@@ -114,6 +115,12 @@ const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
 
       return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
     };
+
+    React.useEffect(() => {
+      const sync = () => setIsFullscreen(!!document.fullscreenElement);
+      document.addEventListener("fullscreenchange", sync);
+      return () => document.removeEventListener("fullscreenchange", sync);
+    }, []);
 
     const handleFullscreen = () => {
       if (document.fullscreenElement) {
@@ -246,11 +253,13 @@ const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
             ))}
           </div>
           <ControlButton
-            label={<Maximize size={14} />}
+            label={isFullscreen ? <Minimize size={16} /> : <Maximize size={16} />}
             shortcut="F11"
-            title="Toggle full screen"
+            title={isFullscreen ? "Exit full screen" : "Full screen"}
+            active={isFullscreen}
             disabled={!videoPath}
             onClick={handleFullscreen}
+            wide
           />
         </div>
       </div>
@@ -265,15 +274,20 @@ interface ControlButtonProps {
   disabled?: boolean;
   active?: boolean;
   title?: string;
+  wide?: boolean;
 }
 
-const ControlButton: React.FC<ControlButtonProps> = ({ label, shortcut, onClick, disabled, active, title }) => (
+const ControlButton: React.FC<ControlButtonProps> = ({ label, shortcut, onClick, disabled, active, title, wide }) => (
   <div className="flex flex-col items-center">
     <button
       onClick={onClick}
       disabled={disabled}
       title={title}
-      className={`px-2 py-1 text-xs rounded transition-colors disabled:opacity-50 flex items-center justify-center min-w-7 ${
+      aria-label={title}
+      aria-pressed={active}
+      className={`px-2 py-1 text-xs rounded transition-colors disabled:opacity-50 flex items-center justify-center ${
+        wide ? "min-w-10" : "min-w-7"
+      } ${
         active ? "bg-blue-600 text-white" : "bg-zinc-700 text-zinc-300 hover:bg-zinc-600"
       }`}
     >
