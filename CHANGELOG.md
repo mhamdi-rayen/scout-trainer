@@ -2,11 +2,15 @@
 
 All notable changes to Scout Trainer are listed here. Each release on GitHub uses the matching section as its description.
 
-## [1.2.0] - 2026-12-09
+## [1.3.0] - 2026-12-09
 
 ### Distribution
 - The installer is now code-signed with SignPath
-- The installer is also signed with Sigstore by the GitHub Actions build, and can be verified with `gh attestation verify`
+
+## [1.2.0] - 2026-12-09
+
+### Distribution
+- The installer is now signed with Sigstore by the GitHub Actions build, and can be verified with `gh attestation verify`
 - The Sigstore bundle (`.sigstore.json`) is attached to every release
 - Every release is scanned by VirusTotal, with a link to the report in the release notes
 
