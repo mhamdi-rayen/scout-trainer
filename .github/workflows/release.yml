@@ -7,8 +7,6 @@ on:
 
 permissions:
   contents: write
-  id-token: write
-  attestations: write
 
 concurrency:
   group: release
@@ -17,6 +15,10 @@ concurrency:
 jobs:
   release:
     runs-on: windows-latest
+    env:
+      SIGNPATH_ORGANIZATION_ID: f232f5c3-99fb-4310-9611-47d0c3babb9d
+      SIGNPATH_PROJECT: scout_trainer
+      SIGNPATH_POLICY: scout_trainer
     steps:
       - uses: actions/checkout@v4
 
@@ -62,70 +64,70 @@ jobs:
       - name: Build app
         run: npm run build
 
-      - name: Install Inno Setup
-        shell: pwsh
-        run: choco install innosetup -y --no-progress
-
-      - name: Build installer
-        shell: pwsh
-        run: |
-          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
-          if (-not (Test-Path $iscc)) { $iscc = "$env:ProgramFiles\Inno Setup 6\ISCC.exe" }
-          & $iscc "/DMyAppVersion=${{ steps.version.outputs.version }}" installer.iss
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
       - name: Install SignPath PowerShell module
         shell: pwsh
         run: Install-Module -Name SignPath -Scope CurrentUser -Force
 
-      - name: Sign installer with SignPath
+      - name: Sign scout-trainer.exe with SignPath
         shell: pwsh
         env:
           SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_KEY }}
         run: |
           if (-not $env:SIGNPATH_API_TOKEN) { Write-Error "SIGNPATH_API_KEY secret is not set"; exit 1 }
-          $installer = "installer-output\ScoutTrainer-Setup-${{ steps.version.outputs.version }}.exe"
-          New-Item -ItemType Directory -Force installer-signed | Out-Null
-          $signed = "installer-signed\ScoutTrainer-Setup-${{ steps.version.outputs.version }}.exe"
-
+          New-Item -ItemType Directory -Force app | Out-Null
           Submit-SigningRequest `
-            -InputArtifactPath $installer `
+            -InputArtifactPath src-tauri\target\release\scout-trainer.exe `
             -ApiToken $env:SIGNPATH_API_TOKEN `
-            -OrganizationId "f232f5c3-99fb-4310-9611-47d0c3babb9d" `
-            -ProjectSlug "scout_trainer" `
-            -SigningPolicySlug "scout_trainer" `
-            -OutputArtifactPath $signed `
+            -OrganizationId $env:SIGNPATH_ORGANIZATION_ID `
+            -ProjectSlug $env:SIGNPATH_PROJECT `
+            -SigningPolicySlug $env:SIGNPATH_POLICY `
+            -OutputArtifactPath app\scout-trainer.exe `
             -WaitForCompletion
 
-          $sig = Get-AuthenticodeSignature $signed
-          Write-Host "Signature status: $($sig.Status) - $($sig.SignerCertificate.Subject)"
-          if (-not $sig.SignerCertificate) { Write-Error "SignPath returned an installer without a signature"; exit 1 }
-          Copy-Item $signed $installer -Force
+          $sig = Get-AuthenticodeSignature app\scout-trainer.exe
+          if (-not $sig.SignerCertificate) { Write-Error "SignPath returned an exe without a signature"; exit 1 }
+          Write-Host "Signed by: $($sig.SignerCertificate.Subject)"
+          Copy-Item helper.pdf app\
 
-      - name: Generate SHA-256 checksum
-        id: checksum
+      - name: Create portable ZIP
         shell: pwsh
         run: |
-          $file = Get-Item "installer-output\ScoutTrainer-Setup-${{ steps.version.outputs.version }}.exe"
-          $hash = (Get-FileHash $file.FullName -Algorithm SHA256).Hash.ToLower()
-          "$hash  $($file.Name)" | Out-File -FilePath "$($file.FullName).sha256" -Encoding ascii
-          "hash=$hash" >> $env:GITHUB_OUTPUT
-          "name=$($file.Name)" >> $env:GITHUB_OUTPUT
+          New-Item -ItemType Directory -Force release | Out-Null
+          Compress-Archive -Path app\* -DestinationPath "release\ScoutTrainer-${{ steps.version.outputs.version }}-portable.zip"
 
-      # Keyless Sigstore signature tied to this repository and workflow run (no secrets needed)
-      - name: Sign installer with Sigstore
-        id: attest
-        uses: actions/attest@v4
-        with:
-          subject-path: installer-output/${{ steps.checksum.outputs.name }}
-
-      - name: Save Sigstore bundle next to the installer
+      # Unsigned on purpose: the Microsoft Store signs the package after certification
+      - name: Build Microsoft Store MSIX
         shell: pwsh
-        run: Copy-Item "${{ steps.attest.outputs.bundle-path }}" "installer-output\${{ steps.checksum.outputs.name }}.sigstore.json"
+        run: |
+          $makeappx = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\makeappx.exe" |
+            Sort-Object { [version]$_.Directory.Parent.Name } | Select-Object -Last 1
+          if (-not $makeappx) { Write-Error "makeappx.exe was not found in the Windows SDK"; exit 1 }
+
+          New-Item -ItemType Directory -Force msix-layout\Assets, store | Out-Null
+          Copy-Item app\* msix-layout\
+          Copy-Item src-tauri\icons\StoreLogo.png, src-tauri\icons\Square150x150Logo.png, src-tauri\icons\Square44x44Logo.png msix-layout\Assets\
+          $manifest = (Get-Content msix\AppxManifest.xml -Raw).Replace('__VERSION__', '${{ steps.version.outputs.version }}.0')
+          Set-Content msix-layout\AppxManifest.xml $manifest -Encoding utf8
+
+          & $makeappx.FullName pack /d msix-layout /p "store\ScoutTrainer-${{ steps.version.outputs.version }}.msix" /o
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Save Store MSIX as a workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ScoutTrainer-${{ steps.version.outputs.version }}-store-msix
+          path: store/ScoutTrainer-${{ steps.version.outputs.version }}.msix
+
+      - name: Generate SHA-256 checksums
+        shell: pwsh
+        run: |
+          $lines = Get-ChildItem release -File | ForEach-Object {
+            "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)"
+          }
+          $lines | Out-File -FilePath release\SHA256SUMS.txt -Encoding ascii
 
       # A VirusTotal outage or quota limit should not block the release
-      - name: Submit installer to VirusTotal
-        id: virustotal
+      - name: Submit to VirusTotal
         continue-on-error: true
         shell: pwsh
         env:
@@ -133,49 +135,24 @@ jobs:
         run: |
           if (-not $env:VT_API_KEY) { Write-Error "VIRUSTOTAL_API_KEY secret is not set"; exit 1 }
           $headers = @{ "x-apikey" = $env:VT_API_KEY }
-          $file = Get-Item "installer-output\${{ steps.checksum.outputs.name }}"
-
-          # Files over 32 MB must go through a one-time upload URL
-          $uploadUrl = "https://www.virustotal.com/api/v3/files"
-          if ($file.Length -gt 32MB) {
-            $uploadUrl = (Invoke-RestMethod -Uri "https://www.virustotal.com/api/v3/files/upload_url" -Headers $headers).data
+          foreach ($file in Get-ChildItem release -File -Filter *.zip) {
+            # Files over 32 MB must go through a one-time upload URL
+            $uploadUrl = "https://www.virustotal.com/api/v3/files"
+            if ($file.Length -gt 32MB) {
+              $uploadUrl = (Invoke-RestMethod -Uri "https://www.virustotal.com/api/v3/files/upload_url" -Headers $headers).data
+            }
+            $response = Invoke-RestMethod -Method Post -Uri $uploadUrl -Headers $headers -Form @{ file = $file }
+            Write-Host "VirusTotal analysis id for $($file.Name): $($response.data.id)"
+            $hash = (Get-FileHash $file.FullName -Algorithm SHA256).Hash.ToLower()
+            "- **$($file.Name):** [VirusTotal report](https://www.virustotal.com/gui/file/$hash)" | Out-File -FilePath virustotal.md -Encoding utf8 -Append
           }
 
-          $response = Invoke-RestMethod -Method Post -Uri $uploadUrl -Headers $headers -Form @{ file = $file }
-          Write-Host "VirusTotal analysis id: $($response.data.id)"
-          "url=https://www.virustotal.com/gui/file/${{ steps.checksum.outputs.hash }}" >> $env:GITHUB_OUTPUT
-
-      - name: Write release notes header
+      - name: Write release notes
         shell: pwsh
         run: |
-          $sig = Get-AuthenticodeSignature "installer-output\${{ steps.checksum.outputs.name }}"
-          if ($sig.Status -eq 'Valid') {
-            $publisher = $sig.SignerCertificate.GetNameInfo('SimpleName', $false)
-            $smartScreen = "The installer is code-signed by **$publisher** (SignPath). Windows may still show a ""Windows protected your PC"" warning for a new release until it builds SmartScreen reputation. Click **More info**, then **Run anyway**."
-          } else {
-            $smartScreen = "Windows may show a ""Windows protected your PC"" / unknown publisher warning because the installer does not have a Windows (Authenticode) code signature. Click **More info**, then **Run anyway**."
-          }
-          @"
-          ## Scout Trainer ${{ steps.version.outputs.tag }}
-
-          Download **${{ steps.checksum.outputs.name }}** below and run it.
-
-          > $smartScreen
-
-          **SHA-256**
-          ``````
-          ${{ steps.checksum.outputs.hash }}  ${{ steps.checksum.outputs.name }}
-          ``````
-          To verify: ``Get-FileHash .\${{ steps.checksum.outputs.name }} -Algorithm SHA256``
-
-          **Sigstore signature:** this installer was signed by the official GitHub Actions build of ${{ github.repository }}. [View the attestation](${{ steps.attest.outputs.attestation-url }}).
-          To verify with the GitHub CLI: ``gh attestation verify .\${{ steps.checksum.outputs.name }} --repo ${{ github.repository }}``
-
-          "@ | Out-File -FilePath release-notes.md -Encoding utf8
-
-          $vtUrl = "${{ steps.virustotal.outputs.url }}"
-          if ($vtUrl) {
-            "**VirusTotal scan:** [view the report]($vtUrl)`n" | Out-File -FilePath release-notes.md -Encoding utf8 -Append
+          "## Scout Trainer ${{ steps.version.outputs.tag }}`n" | Out-File -FilePath release-notes.md -Encoding utf8
+          if (Test-Path virustotal.md) {
+            (Get-Content virustotal.md -Raw) + "`n" | Out-File -FilePath release-notes.md -Encoding utf8 -Append
           }
           "---`n" | Out-File -FilePath release-notes.md -Encoding utf8 -Append
 
@@ -191,6 +168,24 @@ jobs:
           target_commitish: ${{ github.sha }}
           body_path: release-notes.md
           files: |
-            installer-output/ScoutTrainer-Setup-${{ steps.version.outputs.version }}.exe
-            installer-output/ScoutTrainer-Setup-${{ steps.version.outputs.version }}.exe.sha256
-            installer-output/ScoutTrainer-Setup-${{ steps.version.outputs.version }}.exe.sigstore.json
+            release/ScoutTrainer-${{ steps.version.outputs.version }}-portable.zip
+            release/SHA256SUMS.txt
+
+      # msstore can only update an app that is already live in the Store, so the first
+      # submission is uploaded by hand. Set the MSSTORE_PRODUCT_ID variable after that.
+      - name: Configure Microsoft Store CLI
+        if: vars.MSSTORE_PRODUCT_ID != ''
+        uses: microsoft/microsoft-store-apppublisher@v1.1
+
+      - name: Publish to Microsoft Store
+        if: vars.MSSTORE_PRODUCT_ID != ''
+        shell: pwsh
+        run: |
+          msstore reconfigure `
+            --tenantId ${{ secrets.AZURE_AD_TENANT_ID }} `
+            --sellerId ${{ secrets.SELLER_ID }} `
+            --clientId ${{ secrets.AZURE_AD_APPLICATION_CLIENT_ID }} `
+            --clientSecret ${{ secrets.AZURE_AD_APPLICATION_SECRET }}
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          msstore publish "store\ScoutTrainer-${{ steps.version.outputs.version }}.msix" -id ${{ vars.MSSTORE_PRODUCT_ID }}
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
