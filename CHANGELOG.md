@@ -2,6 +2,12 @@
 
 All notable changes to Scout Trainer are listed here. Each release on GitHub uses the matching section as its description.
 
+## [1.2.0] - 2026-12-09
+
+### Distribution
+- The installer is now code-signed with SignPath
+- Every release is scanned by VirusTotal, with a link to the report in the release notes
+
 ## [1.1.0] - 2026-12-09
 
 ### Games
