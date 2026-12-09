@@ -7,6 +7,7 @@ on:
 
 permissions:
   contents: write
+  actions: read
 
 concurrency:
   group: release
@@ -72,6 +73,37 @@ jobs:
           & $iscc "/DMyAppVersion=${{ steps.version.outputs.version }}" installer.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      # SignPath only signs files that were stored as an artifact of this workflow run
+      - name: Upload unsigned installer
+        id: upload-unsigned
+        uses: actions/upload-artifact@v7
+        with:
+          path: installer-output/ScoutTrainer-Setup-${{ steps.version.outputs.version }}.exe
+          archive: false
+          if-no-files-found: error
+
+      - name: Sign installer with SignPath
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_KEY }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID || secrets.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: Scout_Trainer
+          signing-policy-slug: Scout_Trainer_Test_Policy
+          github-artifact-id: ${{ steps.upload-unsigned.outputs.artifact-id }}
+          wait-for-completion: true
+          skip-decompress: true
+          output-artifact-directory: installer-signed
+
+      - name: Replace installer with the signed one
+        shell: pwsh
+        run: |
+          $signed = Get-ChildItem installer-signed -Recurse -Filter *.exe | Select-Object -First 1
+          if (-not $signed) { Write-Error "SignPath did not return a signed installer"; exit 1 }
+          $sig = Get-AuthenticodeSignature $signed.FullName
+          Write-Host "Signature status: $($sig.Status) - $($sig.SignerCertificate.Subject)"
+          if (-not $sig.SignerCertificate) { Write-Error "The returned installer has no signature"; exit 1 }
+          Copy-Item $signed.FullName "installer-output\ScoutTrainer-Setup-${{ steps.version.outputs.version }}.exe" -Force
+
       - name: Generate SHA-256 checksum
         id: checksum
         shell: pwsh
@@ -82,6 +114,28 @@ jobs:
           "hash=$hash" >> $env:GITHUB_OUTPUT
           "name=$($file.Name)" >> $env:GITHUB_OUTPUT
 
+      # A VirusTotal outage or quota limit should not block the release
+      - name: Submit installer to VirusTotal
+        id: virustotal
+        continue-on-error: true
+        shell: pwsh
+        env:
+          VT_API_KEY: ${{ secrets.VIRUSTOTAL_API_KEY }}
+        run: |
+          if (-not $env:VT_API_KEY) { Write-Error "VIRUSTOTAL_API_KEY secret is not set"; exit 1 }
+          $headers = @{ "x-apikey" = $env:VT_API_KEY }
+          $file = Get-Item "installer-output\${{ steps.checksum.outputs.name }}"
+
+          # Files over 32 MB must go through a one-time upload URL
+          $uploadUrl = "https://www.virustotal.com/api/v3/files"
+          if ($file.Length -gt 32MB) {
+            $uploadUrl = (Invoke-RestMethod -Uri "https://www.virustotal.com/api/v3/files/upload_url" -Headers $headers).data
+          }
+
+          $response = Invoke-RestMethod -Method Post -Uri $uploadUrl -Headers $headers -Form @{ file = $file }
+          Write-Host "VirusTotal analysis id: $($response.data.id)"
+          "url=https://www.virustotal.com/gui/file/${{ steps.checksum.outputs.hash }}" >> $env:GITHUB_OUTPUT
+
       - name: Write release notes header
         shell: pwsh
         run: |
@@ -90,7 +144,7 @@ jobs:
 
           Download **${{ steps.checksum.outputs.name }}** below and run it.
 
-          > Windows may show a "Windows protected your PC" / unknown publisher warning because the installer is not code-signed yet. Click **More info**, then **Run anyway**.
+          > Windows may show a "Windows protected your PC" warning on new releases while the installer builds up SmartScreen reputation. Click **More info**, then **Run anyway**.
 
           **SHA-256**
           ``````
@@ -98,9 +152,13 @@ jobs:
           ``````
           To verify: ``Get-FileHash .\${{ steps.checksum.outputs.name }} -Algorithm SHA256``
 
-          ---
-
           "@ | Out-File -FilePath release-notes.md -Encoding utf8
+
+          $vtUrl = "${{ steps.virustotal.outputs.url }}"
+          if ($vtUrl) {
+            "**VirusTotal scan:** [view the report]($vtUrl)`n" | Out-File -FilePath release-notes.md -Encoding utf8 -Append
+          }
+          "---`n" | Out-File -FilePath release-notes.md -Encoding utf8 -Append
 
           $section = Get-Content CHANGELOG.md -Raw | Select-String -Pattern "(?ms)^## \[${{ steps.version.outputs.version }}\][^\r\n]*\r?\n(.*?)(?=^## \[|\z)"
           if (-not $section) { Write-Error "CHANGELOG.md has no section for ${{ steps.version.outputs.version }}"; exit 1 }
