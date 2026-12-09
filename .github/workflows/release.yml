@@ -13,12 +13,12 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  release:
-    runs-on: windows-latest
-    env:
-      SIGNPATH_ORGANIZATION_ID: f232f5c3-99fb-4310-9611-47d0c3babb9d
-      SIGNPATH_PROJECT: scout_trainer
-      SIGNPATH_POLICY: scout_trainer
+  prepare:
+    name: Prepare
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
     steps:
       - uses: actions/checkout@v4
 
@@ -47,6 +47,13 @@ jobs:
             exit 1
           }
 
+  build:
+    name: Build
+    needs: prepare
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
       - uses: actions/setup-node@v4
         with:
           node-version: 20
@@ -64,6 +71,21 @@ jobs:
       - name: Build app
         run: npm run build
 
+      - uses: actions/upload-artifact@v4
+        with:
+          name: exe-unsigned
+          path: src-tauri/target/release/scout-trainer.exe
+
+  sign:
+    name: Sign
+    needs: build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: exe-unsigned
+          path: unsigned
+
       - name: Install SignPath PowerShell module
         shell: pwsh
         run: Install-Module -Name SignPath -Scope CurrentUser -Force
@@ -74,26 +96,59 @@ jobs:
           SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_KEY }}
         run: |
           if (-not $env:SIGNPATH_API_TOKEN) { Write-Error "SIGNPATH_API_KEY secret is not set"; exit 1 }
-          New-Item -ItemType Directory -Force app | Out-Null
+          New-Item -ItemType Directory -Force signed | Out-Null
           Submit-SigningRequest `
-            -InputArtifactPath src-tauri\target\release\scout-trainer.exe `
+            -InputArtifactPath unsigned\scout-trainer.exe `
             -ApiToken $env:SIGNPATH_API_TOKEN `
-            -OrganizationId $env:SIGNPATH_ORGANIZATION_ID `
-            -ProjectSlug $env:SIGNPATH_PROJECT `
-            -SigningPolicySlug $env:SIGNPATH_POLICY `
-            -OutputArtifactPath app\scout-trainer.exe `
+            -OrganizationId "f232f5c3-99fb-4310-9611-47d0c3babb9d" `
+            -ProjectSlug "scout_trainer" `
+            -SigningPolicySlug "scout_trainer" `
+            -OutputArtifactPath signed\scout-trainer.exe `
             -WaitForCompletion
 
-          $sig = Get-AuthenticodeSignature app\scout-trainer.exe
+          $sig = Get-AuthenticodeSignature signed\scout-trainer.exe
           if (-not $sig.SignerCertificate) { Write-Error "SignPath returned an exe without a signature"; exit 1 }
           Write-Host "Signed by: $($sig.SignerCertificate.Subject)"
-          Copy-Item helper.pdf app\
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: exe-signed
+          path: signed/scout-trainer.exe
+
+  zip:
+    name: Portable ZIP
+    needs: [prepare, sign]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: exe-signed
+          path: app
 
       - name: Create portable ZIP
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force release | Out-Null
-          Compress-Archive -Path app\* -DestinationPath "release\ScoutTrainer-${{ steps.version.outputs.version }}-portable.zip"
+          Copy-Item helper.pdf app/
+          Compress-Archive -Path app/* -DestinationPath "ScoutTrainer-${{ needs.prepare.outputs.version }}-portable.zip"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: portable-zip
+          path: ScoutTrainer-${{ needs.prepare.outputs.version }}-portable.zip
+
+  msix:
+    name: Store MSIX
+    needs: [prepare, sign]
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: exe-signed
+          path: msix-layout
 
       # Unsigned on purpose: the Microsoft Store signs the package after certification
       - name: Build Microsoft Store MSIX
@@ -103,31 +158,34 @@ jobs:
             Sort-Object { [version]$_.Directory.Parent.Name } | Select-Object -Last 1
           if (-not $makeappx) { Write-Error "makeappx.exe was not found in the Windows SDK"; exit 1 }
 
-          New-Item -ItemType Directory -Force msix-layout\Assets, store | Out-Null
-          Copy-Item app\* msix-layout\
+          New-Item -ItemType Directory -Force msix-layout\Assets | Out-Null
+          Copy-Item helper.pdf msix-layout\
           Copy-Item src-tauri\icons\StoreLogo.png, src-tauri\icons\Square150x150Logo.png, src-tauri\icons\Square44x44Logo.png msix-layout\Assets\
-          $manifest = (Get-Content msix\AppxManifest.xml -Raw).Replace('__VERSION__', '${{ steps.version.outputs.version }}.0')
+          $manifest = (Get-Content msix\AppxManifest.xml -Raw).Replace('__VERSION__', '${{ needs.prepare.outputs.version }}.0')
           Set-Content msix-layout\AppxManifest.xml $manifest -Encoding utf8
 
-          & $makeappx.FullName pack /d msix-layout /p "store\ScoutTrainer-${{ steps.version.outputs.version }}.msix" /o
+          & $makeappx.FullName pack /d msix-layout /p "ScoutTrainer-${{ needs.prepare.outputs.version }}.msix" /o
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Save Store MSIX as a workflow artifact
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         with:
-          name: ScoutTrainer-${{ steps.version.outputs.version }}-store-msix
-          path: store/ScoutTrainer-${{ steps.version.outputs.version }}.msix
+          name: store-msix
+          path: ScoutTrainer-${{ needs.prepare.outputs.version }}.msix
 
-      - name: Generate SHA-256 checksums
-        shell: pwsh
-        run: |
-          $lines = Get-ChildItem release -File | ForEach-Object {
-            "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)"
-          }
-          $lines | Out-File -FilePath release\SHA256SUMS.txt -Encoding ascii
+  virustotal:
+    name: VirusTotal scan
+    needs: [prepare, zip]
+    runs-on: ubuntu-latest
+    outputs:
+      url: ${{ steps.scan.outputs.url }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: portable-zip
 
       # A VirusTotal outage or quota limit should not block the release
-      - name: Submit to VirusTotal
+      - name: Submit ZIP to VirusTotal
+        id: scan
         continue-on-error: true
         shell: pwsh
         env:
@@ -135,50 +193,79 @@ jobs:
         run: |
           if (-not $env:VT_API_KEY) { Write-Error "VIRUSTOTAL_API_KEY secret is not set"; exit 1 }
           $headers = @{ "x-apikey" = $env:VT_API_KEY }
-          foreach ($file in Get-ChildItem release -File -Filter *.zip) {
-            # Files over 32 MB must go through a one-time upload URL
-            $uploadUrl = "https://www.virustotal.com/api/v3/files"
-            if ($file.Length -gt 32MB) {
-              $uploadUrl = (Invoke-RestMethod -Uri "https://www.virustotal.com/api/v3/files/upload_url" -Headers $headers).data
-            }
-            $response = Invoke-RestMethod -Method Post -Uri $uploadUrl -Headers $headers -Form @{ file = $file }
-            Write-Host "VirusTotal analysis id for $($file.Name): $($response.data.id)"
-            $hash = (Get-FileHash $file.FullName -Algorithm SHA256).Hash.ToLower()
-            "- **$($file.Name):** [VirusTotal report](https://www.virustotal.com/gui/file/$hash)" | Out-File -FilePath virustotal.md -Encoding utf8 -Append
+          $file = Get-Item "ScoutTrainer-${{ needs.prepare.outputs.version }}-portable.zip"
+
+          # Files over 32 MB must go through a one-time upload URL
+          $uploadUrl = "https://www.virustotal.com/api/v3/files"
+          if ($file.Length -gt 32MB) {
+            $uploadUrl = (Invoke-RestMethod -Uri "https://www.virustotal.com/api/v3/files/upload_url" -Headers $headers).data
           }
+          $response = Invoke-RestMethod -Method Post -Uri $uploadUrl -Headers $headers -Form @{ file = $file }
+          Write-Host "VirusTotal analysis id: $($response.data.id)"
+          $hash = (Get-FileHash $file.FullName -Algorithm SHA256).Hash.ToLower()
+          "url=https://www.virustotal.com/gui/file/$hash" >> $env:GITHUB_OUTPUT
+
+  release:
+    name: GitHub release
+    needs: [prepare, zip, msix, virustotal]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: portable-zip
+          path: release
+
+      - name: Generate SHA-256 checksums
+        shell: pwsh
+        run: |
+          $lines = Get-ChildItem release -File | ForEach-Object {
+            "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)"
+          }
+          $lines | Out-File -FilePath release/SHA256SUMS.txt -Encoding ascii
 
       - name: Write release notes
         shell: pwsh
         run: |
-          "## Scout Trainer ${{ steps.version.outputs.tag }}`n" | Out-File -FilePath release-notes.md -Encoding utf8
-          if (Test-Path virustotal.md) {
-            (Get-Content virustotal.md -Raw) + "`n" | Out-File -FilePath release-notes.md -Encoding utf8 -Append
+          "## Scout Trainer ${{ needs.prepare.outputs.tag }}`n" | Out-File -FilePath release-notes.md -Encoding utf8
+          $vtUrl = "${{ needs.virustotal.outputs.url }}"
+          if ($vtUrl) {
+            "**VirusTotal scan:** [view the report]($vtUrl)`n" | Out-File -FilePath release-notes.md -Encoding utf8 -Append
           }
           "---`n" | Out-File -FilePath release-notes.md -Encoding utf8 -Append
 
-          $section = Get-Content CHANGELOG.md -Raw | Select-String -Pattern "(?ms)^## \[${{ steps.version.outputs.version }}\][^\r\n]*\r?\n(.*?)(?=^## \[|\z)"
-          if (-not $section) { Write-Error "CHANGELOG.md has no section for ${{ steps.version.outputs.version }}"; exit 1 }
+          $section = Get-Content CHANGELOG.md -Raw | Select-String -Pattern "(?ms)^## \[${{ needs.prepare.outputs.version }}\][^\r\n]*\r?\n(.*?)(?=^## \[|\z)"
+          if (-not $section) { Write-Error "CHANGELOG.md has no section for ${{ needs.prepare.outputs.version }}"; exit 1 }
           $section.Matches[0].Groups[1].Value.Trim() | Out-File -FilePath release-notes.md -Encoding utf8 -Append
 
       - name: Publish GitHub release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ steps.version.outputs.tag }}
-          name: Scout Trainer ${{ steps.version.outputs.tag }}
+          tag_name: ${{ needs.prepare.outputs.tag }}
+          name: Scout Trainer ${{ needs.prepare.outputs.tag }}
           target_commitish: ${{ github.sha }}
           body_path: release-notes.md
           files: |
-            release/ScoutTrainer-${{ steps.version.outputs.version }}-portable.zip
+            release/ScoutTrainer-${{ needs.prepare.outputs.version }}-portable.zip
             release/SHA256SUMS.txt
 
-      # msstore can only update an app that is already live in the Store, so the first
-      # submission is uploaded by hand. Set the MSSTORE_PRODUCT_ID variable after that.
+  # msstore can only update an app that is already live in the Store, so the first
+  # submission is uploaded by hand. Set the MSSTORE_PRODUCT_ID variable after that.
+  store:
+    name: Microsoft Store
+    needs: [prepare, msix, release]
+    if: vars.MSSTORE_PRODUCT_ID != ''
+    runs-on: windows-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: store-msix
+
       - name: Configure Microsoft Store CLI
-        if: vars.MSSTORE_PRODUCT_ID != ''
         uses: microsoft/microsoft-store-apppublisher@v1.1
 
       - name: Publish to Microsoft Store
-        if: vars.MSSTORE_PRODUCT_ID != ''
         shell: pwsh
         run: |
           msstore reconfigure `
@@ -187,5 +274,5 @@ jobs:
             --clientId ${{ secrets.AZURE_AD_APPLICATION_CLIENT_ID }} `
             --clientSecret ${{ secrets.AZURE_AD_APPLICATION_SECRET }}
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          msstore publish "store\ScoutTrainer-${{ steps.version.outputs.version }}.msix" -id ${{ vars.MSSTORE_PRODUCT_ID }}
+          msstore publish "ScoutTrainer-${{ needs.prepare.outputs.version }}.msix" -id ${{ vars.MSSTORE_PRODUCT_ID }}
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
