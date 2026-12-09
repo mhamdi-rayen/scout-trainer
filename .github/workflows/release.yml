@@ -20,7 +20,7 @@ jobs:
       version: ${{ steps.version.outputs.version }}
       tag: ${{ steps.version.outputs.tag }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Read version from package.json
         id: version
@@ -52,11 +52,11 @@ jobs:
     needs: prepare
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
-          node-version: 20
+          node-version: 24
           cache: npm
 
       - uses: dtolnay/rust-toolchain@stable
@@ -68,20 +68,31 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Download FFmpeg (LGPL build used for highlight export)
+        shell: pwsh
+        run: ./scripts/fetch-ffmpeg.ps1
+
       - name: Build app
         run: npm run build
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: exe-unsigned
           path: src-tauri/target/release/scout-trainer.exe
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ffmpeg
+          path: |
+            src-tauri/ffmpeg/ffmpeg.exe
+            src-tauri/ffmpeg/FFmpeg-LICENSE.txt
 
   sign:
     name: Sign
     needs: build
     runs-on: windows-latest
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: exe-unsigned
           path: unsigned
@@ -110,7 +121,7 @@ jobs:
           if (-not $sig.SignerCertificate) { Write-Error "SignPath returned an exe without a signature"; exit 1 }
           Write-Host "Signed by: $($sig.SignerCertificate.Subject)"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: exe-signed
           path: signed/scout-trainer.exe
@@ -120,12 +131,24 @@ jobs:
     needs: [prepare, sign]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: exe-signed
           path: app
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: ffmpeg
+          path: app
+
+      - name: Check FFmpeg is next to the exe
+        shell: pwsh
+        run: |
+          foreach ($f in "app/scout-trainer.exe", "app/ffmpeg.exe", "app/FFmpeg-LICENSE.txt") {
+            if (-not (Test-Path $f)) { Write-Error "$f is missing"; exit 1 }
+          }
 
       - name: Create portable ZIP
         shell: pwsh
@@ -133,7 +156,7 @@ jobs:
           Copy-Item helper.pdf app/
           Compress-Archive -Path app/* -DestinationPath "ScoutTrainer-${{ needs.prepare.outputs.version }}-portable.zip"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: portable-zip
           path: ScoutTrainer-${{ needs.prepare.outputs.version }}-portable.zip
@@ -143,11 +166,16 @@ jobs:
     needs: [prepare, sign]
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: exe-signed
+          path: msix-layout
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: ffmpeg
           path: msix-layout
 
       # Unsigned on purpose: the Microsoft Store signs the package after certification
@@ -167,7 +195,7 @@ jobs:
           & $makeappx.FullName pack /d msix-layout /p "ScoutTrainer-${{ needs.prepare.outputs.version }}.msix" /o
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: store-msix
           path: ScoutTrainer-${{ needs.prepare.outputs.version }}.msix
@@ -179,7 +207,7 @@ jobs:
     outputs:
       url: ${{ steps.scan.outputs.url }}
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: portable-zip
 
@@ -210,9 +238,9 @@ jobs:
     needs: [prepare, zip, msix, virustotal]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: portable-zip
           path: release
@@ -240,7 +268,7 @@ jobs:
           $section.Matches[0].Groups[1].Value.Trim() | Out-File -FilePath release-notes.md -Encoding utf8 -Append
 
       - name: Publish GitHub release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ needs.prepare.outputs.tag }}
           name: Scout Trainer ${{ needs.prepare.outputs.tag }}
@@ -258,12 +286,12 @@ jobs:
     if: vars.MSSTORE_PRODUCT_ID != ''
     runs-on: windows-latest
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: store-msix
 
       - name: Configure Microsoft Store CLI
-        uses: microsoft/microsoft-store-apppublisher@v1.1
+        uses: microsoft/microsoft-store-apppublisher@v1.4
 
       - name: Publish to Microsoft Store
         shell: pwsh

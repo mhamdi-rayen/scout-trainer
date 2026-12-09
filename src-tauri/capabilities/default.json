@@ -9,6 +9,7 @@
     "core:app:allow-exit",
     "core:app:allow-version",
     "dialog:allow-open",
+    "dialog:allow-save",
     "core:window:allow-set-title",
     "core:event:default"
   ]

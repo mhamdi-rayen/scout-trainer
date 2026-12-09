@@ -1,9 +1,9 @@
 import React, { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
-import { open } from "@tauri-apps/plugin-dialog";
 import { useGameStore } from "../../stores/gameStore";
 import { useScoutingStore } from "../../stores/scoutingStore";
+import { Game } from "../../types/game";
+import { pickVideoFile } from "../../utils/videoDialog";
 import { X } from "lucide-react";
 
 interface NewGameDialogProps {
@@ -11,23 +11,11 @@ interface NewGameDialogProps {
   onClose: () => void;
 }
 
-interface CopyProgress {
-  copied: number;
-  total: number;
-}
-
-const formatBytes = (bytes: number): string => {
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
-  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
-};
-
 const NewGameDialog: React.FC<NewGameDialogProps> = ({ isOpen, onClose }) => {
   const [gameName, setGameName] = useState("");
   const [videoPath, setVideoPath] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
-  const [progress, setProgress] = useState<CopyProgress | null>(null);
   
   const setCurrentGame = useGameStore((state) => state.setCurrentGame);
   const addGame = useGameStore((state) => state.addGame);
@@ -36,30 +24,8 @@ const NewGameDialog: React.FC<NewGameDialogProps> = ({ isOpen, onClose }) => {
   const handleSelectVideo = async () => {
     try {
       setError("");
-      const result = await open({
-        multiple: false,
-        filters: [
-          {
-            name: "Video Files",
-            extensions: ["mp4", "mkv", "avi", "mov", "flv", "wmv"],
-          },
-          {
-            name: "All Files",
-            extensions: ["*"],
-          },
-        ],
-      });
-      
-      if (result && typeof result === "string") {
-        setVideoPath(result);
-        setError("");
-      } else if (result) {
-        const path = Array.isArray(result) ? result[0] : result;
-        if (path) {
-          setVideoPath(path);
-          setError("");
-        }
-      }
+      const path = await pickVideoFile();
+      if (path) setVideoPath(path);
     } catch (err) {
       console.error("Dialog error:", err);
       setError(`Failed to select video file: ${String(err)}`);
@@ -80,32 +46,18 @@ const NewGameDialog: React.FC<NewGameDialogProps> = ({ isOpen, onClose }) => {
     }
 
     setLoading(true);
-    setProgress(null);
-    const unlisten = await listen<CopyProgress>("create-game-progress", (event) => {
-      setProgress(event.payload);
-    });
 
     try {
       const gamesDir = await invoke<string>("get_games_dir");
-      const gameInfo = await invoke<any>("create_game", {
+      const gameInfo = await invoke<Game>("create_game", {
         gamesDir,
         gameName,
         videoSource: videoPath,
       });
 
-      const videoFileName = videoPath.split(/[/\\]/).pop() || "video.mp4";
-      const fullVideoPath = gameInfo.video_path || `${gameInfo.path}\\${videoFileName}`;
-
       // Clear the previous game's rallies, scores and pending code before loading the new one
       resetScouting();
-      setCurrentGame({
-        id: gameInfo.id,
-        name: gameInfo.name,
-        timestamp: gameInfo.timestamp,
-        created_at: gameInfo.created_at,
-        path: gameInfo.path,
-        videoPath: fullVideoPath,
-      });
+      setCurrentGame({ ...gameInfo, videoPath: gameInfo.video_path || videoPath });
 
       addGame(gameInfo);
 
@@ -116,19 +68,11 @@ const NewGameDialog: React.FC<NewGameDialogProps> = ({ isOpen, onClose }) => {
       console.error("Scouting error:", err);
       setError(`Failed to create game: ${String(err)}`);
     } finally {
-      unlisten();
       setLoading(false);
-      setProgress(null);
     }
   };
 
   if (!isOpen) return null;
-
-  const percent = progress
-    ? progress.total > 0
-      ? Math.floor((progress.copied / progress.total) * 100)
-      : 100
-    : 0;
 
   return (
     <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
@@ -179,33 +123,6 @@ const NewGameDialog: React.FC<NewGameDialogProps> = ({ isOpen, onClose }) => {
               {videoPath ? videoPath.split(/[/\\]/).pop() : "Select video file..."}
             </button>
           </div>
-
-          {loading && (
-            <div>
-              <div className="flex justify-between text-xs text-zinc-300 mb-1">
-                <span>Copying video...</span>
-                <span>{percent}%</span>
-              </div>
-              <div
-                className="w-full h-2 bg-zinc-700 rounded overflow-hidden"
-                role="progressbar"
-                aria-label="Copying video"
-                aria-valuemin={0}
-                aria-valuemax={100}
-                aria-valuenow={percent}
-              >
-                <div
-                  className="h-full bg-blue-500 transition-[width] duration-200"
-                  style={{ width: `${percent}%` }}
-                />
-              </div>
-              {progress && progress.total > 0 && (
-                <p className="text-xs text-zinc-400 mt-1">
-                  {formatBytes(progress.copied)} / {formatBytes(progress.total)}
-                </p>
-              )}
-            </div>
-          )}
 
           <div className="flex gap-3 pt-4">
             <button

@@ -4,7 +4,8 @@ import { useGameStore } from "../../stores/gameStore";
 import { useScoutingStore } from "../../stores/scoutingStore";
 import { Game } from "../../types/game";
 import { X } from "lucide-react";
-import { formatTime, recomputeRallies } from "../../utils/rallies";
+import { parseCodesLines } from "../../utils/rallies";
+import { pickVideoFile } from "../../utils/videoDialog";
 
 interface OpenGameDialogProps {
   isOpen: boolean;
@@ -16,6 +17,7 @@ const OpenGameDialog: React.FC<OpenGameDialogProps> = ({ isOpen, onClose }) => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
+  const [missingVideoGame, setMissingVideoGame] = useState<Game | null>(null);
   
   const setCurrentGame = useGameStore((state) => state.setCurrentGame);
   const { setRallies, setScores, setCurrentSet, reset: resetScouting } = useScoutingStore();
@@ -23,6 +25,7 @@ const OpenGameDialog: React.FC<OpenGameDialogProps> = ({ isOpen, onClose }) => {
   useEffect(() => {
     if (isOpen) {
       setSearch("");
+      setMissingVideoGame(null);
       loadGames();
     }
   }, [isOpen]);
@@ -43,56 +46,53 @@ const OpenGameDialog: React.FC<OpenGameDialogProps> = ({ isOpen, onClose }) => {
   };
 
   const handleOpenGame = async (game: Game) => {
+    setError("");
     try {
-      // Find the actual video file in the game folder
-      const files = await invoke<string[]>("list_game_files", {
-        gamePath: game.path,
+      // Re-read the game so a video moved since the list was loaded is detected
+      const info = await invoke<Game>("open_game", { gamePath: game.path });
+      if (!info.video_found) {
+        setMissingVideoGame(info);
+        return;
+      }
+      await loadGame(info);
+    } catch (err) {
+      setError(`Failed to open game: ${err}`);
+    }
+  };
+
+  const handleLocateVideo = async () => {
+    if (!missingVideoGame) return;
+    try {
+      const path = await pickVideoFile(`Locate the video for ${missingVideoGame.name}`);
+      if (!path) return;
+      const info = await invoke<Game>("set_game_video", {
+        gamePath: missingVideoGame.path,
+        videoPath: path,
       });
-      
-      const videoFile = files.find((f) =>
-        /\.(mp4|mkv|avi|mov|flv|wmv)$/i.test(f)
-      );
+      setMissingVideoGame(null);
+      await loadGame(info);
+    } catch (err) {
+      setMissingVideoGame(null);
+      setError(`Failed to open game: ${err}`);
+    }
+  };
 
-      // Set as current game using the video_path from GameInfo
-      const updatedGame: Game = {
-        ...game,
-        videoPath: game.video_path || (videoFile ? `${game.path}\\${videoFile}` : undefined),
-      };
-      setCurrentGame(updatedGame);
+  const handleCancelLocate = () => {
+    if (!missingVideoGame) return;
+    setError(`"${missingVideoGame.name}" was not opened because its video could not be found.`);
+    setMissingVideoGame(null);
+  };
 
+  const loadGame = async (game: Game) => {
+    try {
       // Load codes history
       const codesLines = await invoke<string[]>("read_codes_file", {
         gamePath: game.path,
       });
 
-      // Parse codes and restore state
-      const rallies: any[] = [];
-
-      for (const line of codesLines) {
-        if (!line.trim()) continue;
-        const record = JSON.parse(line);
-        if (record.type === "rally") {
-          rallies.push({
-            id: record.id,
-            rally_number: record.id,
-            start: formatTime(record.start),
-            end: formatTime(record.end),
-            start_sec: record.start,
-            end_sec: record.end,
-            code: record.code,
-            point: record.point,
-            left_score: record.leftScore,
-            right_score: record.rightScore,
-            set: record.set,
-            set_end: false,
-          });
-        } else if (record.type === "set_end" && rallies.length > 0) {
-          rallies[rallies.length - 1].set_end = true;
-        }
-      }
-
-      const restored = recomputeRallies(rallies);
+      const restored = parseCodesLines(codesLines);
       resetScouting();
+      setCurrentGame({ ...game, videoPath: game.video_path });
       setRallies(restored.rallies);
       setScores(restored.leftScore, restored.rightScore);
       setCurrentSet(restored.currentSet);
@@ -184,6 +184,48 @@ const OpenGameDialog: React.FC<OpenGameDialogProps> = ({ isOpen, onClose }) => {
           </button>
         </div>
       </div>
+
+      {missingVideoGame && (
+        <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-[60]">
+          <div
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="missing-video-title"
+            aria-describedby="missing-video-desc"
+            className="bg-zinc-800 rounded-lg shadow-xl w-[440px] p-6 border border-amber-600"
+          >
+            <h3 id="missing-video-title" className="text-lg font-bold text-white mb-2">
+              Video not found
+            </h3>
+            <div id="missing-video-desc" className="text-sm text-zinc-300 space-y-2">
+              <p>
+                The video for <span className="font-semibold text-white">{missingVideoGame.name}</span> was
+                moved, renamed or deleted. Locate it to open the game.
+              </p>
+              {missingVideoGame.video_path && (
+                <p className="text-xs text-zinc-400 break-all">
+                  Last known location: {missingVideoGame.video_path}
+                </p>
+              )}
+            </div>
+            <div className="flex gap-3 pt-5">
+              <button
+                onClick={handleCancelLocate}
+                className="flex-1 px-4 py-2 bg-zinc-700 hover:bg-zinc-600 text-white rounded transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleLocateVideo}
+                autoFocus
+                className="flex-1 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded transition-colors font-medium"
+              >
+                Locate video...
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

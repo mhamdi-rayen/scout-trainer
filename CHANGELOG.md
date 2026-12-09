@@ -2,6 +2,28 @@
 
 All notable changes to Scout Trainer are listed here. Each release on GitHub uses the matching section as its description.
 
+## [2.0.0] - 2026-12-09
+
+### Highlights (new)
+- New **Highlights** studio to build a highlight video from rallies of any of your games
+- Rally library with every game and its rallies, filtered by game, code, set or the team that won the point
+- Preview each clip with the code shown at the bottom of the video, play it alone or play the whole reel
+- Adjust each clip: time before and after the rally, which details the overlay shows (code, set and score, game name) and an optional custom text, with "apply to all clips"
+- Reorder clips by dragging them (or with `Ctrl` + `←` / `→`) and remove them with `Delete`
+- Export the reel as one MP4 video in 720p or 1080p, with or without the code overlay, with a progress bar and a cancel button
+- Reels are saved automatically and can be reopened, renamed or deleted from "Reels"
+- FFmpeg (LGPL build) is shipped next to the app to create the videos
+
+### Games
+- New games no longer copy the video: the game remembers where the video is (first line of `codes.txt`), so there are no duplicate copies and creating a game is instant
+- If a game's video was moved, renamed or deleted, opening the game asks you to locate it again and remembers the new location
+- Games created with older versions keep working with their copied video
+
+### Interface
+- The top menu now has two entries: **Games** (New Game, Open Game and, when a game is open, Close Game) and **Highlights**
+- Scout Trainer opens maximized
+- The full screen button has the same size as the other video buttons and is highlighted in blue while full screen is on
+
 ## [1.4.1] - 2026-12-09
 
 ### Distribution

@@ -1,0 +1,51 @@
+PRIVACY POLICY FOR SCOUT TRAINER
+
+Last updated: December 9, 2026
+
+Scout Trainer ("the app") is a free, open-source desktop application developed by Rayen Mhamdi. This policy explains how the app handles your information.
+
+
+SUMMARY
+
+Scout Trainer does not collect, store, transmit or share any personal data. The app works fully offline.
+
+
+DATA THE APP USES
+
+The app only works with files on your own computer:
+
+- Match videos that you choose are played from where they are stored on your computer; the game only saves the video's file location. Videos are never uploaded anywhere.
+- Scouting codes and game information that you enter are saved in text files in your Documents\ScoutTrainer folder.
+- Settings (key mappings and jump durations) are saved in Documents\ScoutTrainer\settings.json.
+- Highlight reels (the list of rallies you picked and their settings) are saved in Documents\ScoutTrainer\highlights.
+- Highlight videos that you export are created on your computer by FFmpeg, a program shipped with the app, and saved only where you choose. They are never uploaded anywhere.
+
+All of this data stays on your device and is fully under your control. You can view, move or delete it at any time by managing the Documents\ScoutTrainer folder. Uninstalling the app does not delete this folder, so your games are kept unless you remove them.
+
+
+DATA COLLECTION AND SHARING
+
+- The app does not collect personal information.
+- The app does not use analytics, telemetry, tracking, advertising or cookies.
+- The app does not send any data over the internet.
+- The app does not share data with third parties.
+
+
+MICROSOFT STORE
+
+If you install Scout Trainer from the Microsoft Store, Microsoft may collect information related to downloads, purchases and app crashes under its own privacy policy: https://privacy.microsoft.com/privacystatement. The developer has no control over this data.
+
+
+CHILDREN'S PRIVACY
+
+Scout Trainer does not collect data from anyone, including children under 13.
+
+
+CHANGES TO THIS POLICY
+
+If this policy changes, the updated version will be published at this address with a new "Last updated" date.
+
+
+CONTACT
+
+If you have questions about this privacy policy, please open an issue at https://github.com/mhamdi-rayen/scout-trainer/issues.

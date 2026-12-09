@@ -8,12 +8,16 @@ import ScoutingPanel from "./components/ScoutingPanel/ScoutingPanel";
 import CodesHistory from "./components/CodesHistory/CodesHistory";
 import { useGameStore } from "./stores/gameStore";
 import { useSettingsStore } from "./stores/settingsStore";
+import { useViewStore } from "./stores/viewStore";
+import HighlightsStudio from "./components/Highlights/HighlightsStudio";
 import logo from "./assets/logo.png";
 import "./App.css";
 
 function App() {
   const currentGame = useGameStore((state) => state.currentGame);
   const loadSettings = useSettingsStore((state) => state.loadSettings);
+  const view = useViewStore((state) => state.view);
+  const setView = useViewStore((state) => state.setView);
   const [currentVideoTime, setCurrentVideoTime] = useState(0);
   const [version, setVersion] = useState("");
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -33,6 +37,11 @@ function App() {
     loadSettings().catch(console.error);
   }, [loadSettings]);
 
+  // Creating or opening a game always brings the user back to scouting
+  useEffect(() => {
+    if (currentGame) setView("scouting");
+  }, [currentGame, setView]);
+
   const handleSeekTo = (time: number) => {
     if (videoRef.current) {
       videoRef.current.currentTime = time;
@@ -44,7 +53,9 @@ function App() {
     <div className="h-screen w-screen bg-zinc-950 flex flex-col overflow-hidden">
       <TopMenu />
 
-      {!currentGame ? (
+      {view === "highlights" ? (
+        <HighlightsStudio onBack={() => setView("scouting")} />
+      ) : !currentGame ? (
         <div className="flex-1 flex items-center justify-center gap-8 select-none">
           <img src={logo} alt="Scout Trainer" className="w-48 h-48 object-contain shrink-0" draggable={false} />
           <div className="flex flex-col gap-2">

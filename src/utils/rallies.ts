@@ -54,3 +54,31 @@ export const ralliesToLines = (rallies: RallyDisplayData[]): string[] => {
   }
   return lines;
 };
+
+/** Parses the code lines of codes.txt (rallies and set ends) and recomputes scores and sets. */
+export const parseCodesLines = (lines: string[]) => {
+  const rallies: RallyDisplayData[] = [];
+  for (const line of lines) {
+    if (!line.trim()) continue;
+    const record = JSON.parse(line);
+    if (record.type === "rally") {
+      rallies.push({
+        id: record.id,
+        rally_number: record.id,
+        start: formatTime(record.start),
+        end: formatTime(record.end),
+        start_sec: record.start,
+        end_sec: record.end,
+        code: record.code,
+        point: record.point,
+        left_score: record.leftScore,
+        right_score: record.rightScore,
+        set: record.set,
+        set_end: false,
+      });
+    } else if (record.type === "set_end" && rallies.length > 0) {
+      rallies[rallies.length - 1].set_end = true;
+    }
+  }
+  return recomputeRallies(rallies);
+};
