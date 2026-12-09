@@ -7,7 +7,8 @@ on:
 
 permissions:
   contents: write
-  actions: read
+  id-token: write
+  attestations: write
 
 concurrency:
   group: release
@@ -73,37 +74,6 @@ jobs:
           & $iscc "/DMyAppVersion=${{ steps.version.outputs.version }}" installer.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      # SignPath only signs files that were stored as an artifact of this workflow run
-      - name: Upload unsigned installer
-        id: upload-unsigned
-        uses: actions/upload-artifact@v7
-        with:
-          path: installer-output/ScoutTrainer-Setup-${{ steps.version.outputs.version }}.exe
-          archive: false
-          if-no-files-found: error
-
-      - name: Sign installer with SignPath
-        uses: signpath/github-action-submit-signing-request@v3
-        with:
-          api-token: ${{ secrets.SIGNPATH_API_KEY }}
-          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID || secrets.SIGNPATH_ORGANIZATION_ID }}
-          project-slug: Scout_Trainer
-          signing-policy-slug: Scout_Trainer_Test_Policy
-          github-artifact-id: ${{ steps.upload-unsigned.outputs.artifact-id }}
-          wait-for-completion: true
-          skip-decompress: true
-          output-artifact-directory: installer-signed
-
-      - name: Replace installer with the signed one
-        shell: pwsh
-        run: |
-          $signed = Get-ChildItem installer-signed -Recurse -Filter *.exe | Select-Object -First 1
-          if (-not $signed) { Write-Error "SignPath did not return a signed installer"; exit 1 }
-          $sig = Get-AuthenticodeSignature $signed.FullName
-          Write-Host "Signature status: $($sig.Status) - $($sig.SignerCertificate.Subject)"
-          if (-not $sig.SignerCertificate) { Write-Error "The returned installer has no signature"; exit 1 }
-          Copy-Item $signed.FullName "installer-output\ScoutTrainer-Setup-${{ steps.version.outputs.version }}.exe" -Force
-
       - name: Generate SHA-256 checksum
         id: checksum
         shell: pwsh
@@ -113,6 +83,17 @@ jobs:
           "$hash  $($file.Name)" | Out-File -FilePath "$($file.FullName).sha256" -Encoding ascii
           "hash=$hash" >> $env:GITHUB_OUTPUT
           "name=$($file.Name)" >> $env:GITHUB_OUTPUT
+
+      # Keyless Sigstore signature tied to this repository and workflow run (no secrets needed)
+      - name: Sign installer with Sigstore
+        id: attest
+        uses: actions/attest@v4
+        with:
+          subject-path: installer-output/${{ steps.checksum.outputs.name }}
+
+      - name: Save Sigstore bundle next to the installer
+        shell: pwsh
+        run: Copy-Item "${{ steps.attest.outputs.bundle-path }}" "installer-output\${{ steps.checksum.outputs.name }}.sigstore.json"
 
       # A VirusTotal outage or quota limit should not block the release
       - name: Submit installer to VirusTotal
@@ -144,13 +125,16 @@ jobs:
 
           Download **${{ steps.checksum.outputs.name }}** below and run it.
 
-          > Windows may show a "Windows protected your PC" warning on new releases while the installer builds up SmartScreen reputation. Click **More info**, then **Run anyway**.
+          > Windows may show a "Windows protected your PC" / unknown publisher warning because the installer does not have a Windows (Authenticode) code signature. Click **More info**, then **Run anyway**.
 
           **SHA-256**
           ``````
           ${{ steps.checksum.outputs.hash }}  ${{ steps.checksum.outputs.name }}
           ``````
           To verify: ``Get-FileHash .\${{ steps.checksum.outputs.name }} -Algorithm SHA256``
+
+          **Sigstore signature:** this installer was signed by the official GitHub Actions build of ${{ github.repository }}. [View the attestation](${{ steps.attest.outputs.attestation-url }}).
+          To verify with the GitHub CLI: ``gh attestation verify .\${{ steps.checksum.outputs.name }} --repo ${{ github.repository }}``
 
           "@ | Out-File -FilePath release-notes.md -Encoding utf8
 
@@ -174,3 +158,4 @@ jobs:
           files: |
             installer-output/ScoutTrainer-Setup-${{ steps.version.outputs.version }}.exe
             installer-output/ScoutTrainer-Setup-${{ steps.version.outputs.version }}.exe.sha256
+            installer-output/ScoutTrainer-Setup-${{ steps.version.outputs.version }}.exe.sigstore.json
