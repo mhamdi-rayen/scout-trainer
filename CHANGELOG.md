@@ -2,6 +2,14 @@
 
 All notable changes to Scout Trainer are listed here. Each release on GitHub uses the matching section as its description.
 
+## [1.1.0] - 2026-12-09
+
+### Games
+- New Game shows a progress bar while the video is copied, with the percentage and size copied so far
+
+### Fixes
+- Creating or opening a game while another one is loaded no longer keeps the previous game's rally history, scores or half-typed code
+
 ## [1.0.0] - 2026-12-09
 
 ### Video

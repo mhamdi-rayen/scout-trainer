@@ -1,8 +1,48 @@
 use serde::{Deserialize, Serialize};
 use std::fs;
-use std::path::PathBuf;
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
 use chrono::Local;
+use tauri::{AppHandle, Emitter};
 use uuid::Uuid;
+
+const COPY_PROGRESS_EVENT: &str = "create-game-progress";
+const COPY_BUFFER_SIZE: usize = 4 * 1024 * 1024;
+
+#[derive(Debug, Serialize, Clone)]
+struct CopyProgress {
+    copied: u64,
+    total: u64,
+}
+
+fn copy_with_progress(app: &AppHandle, src: &Path, dest: &Path) -> std::io::Result<()> {
+    let mut reader = fs::File::open(src)?;
+    let total = reader.metadata()?.len();
+    let mut writer = fs::File::create(dest)?;
+    let mut buffer = vec![0u8; COPY_BUFFER_SIZE];
+    let mut copied: u64 = 0;
+    let mut last_percent: u64 = u64::MAX;
+
+    let _ = app.emit(COPY_PROGRESS_EVENT, CopyProgress { copied, total });
+    loop {
+        let read = reader.read(&mut buffer)?;
+        if read == 0 {
+            break;
+        }
+        writer.write_all(&buffer[..read])?;
+        copied += read as u64;
+
+        // Only emit when the whole percentage changes to avoid flooding the UI
+        let percent = if total == 0 { 100 } else { copied * 100 / total };
+        if percent != last_percent {
+            last_percent = percent;
+            let _ = app.emit(COPY_PROGRESS_EVENT, CopyProgress { copied, total });
+        }
+    }
+    writer.flush()?;
+    let _ = app.emit(COPY_PROGRESS_EVENT, CopyProgress { copied: total, total });
+    Ok(())
+}
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct GameInfo {
@@ -81,6 +121,7 @@ pub async fn list_games(games_dir: String) -> Result<Vec<GameInfo>, String> {
 
 #[tauri::command]
 pub async fn create_game(
+    app: AppHandle,
     games_dir: String,
     game_name: String,
     video_source: String,
@@ -115,7 +156,10 @@ pub async fn create_game(
     }
 
     let dest_video = game_path.join(video_path.file_name().unwrap());
-    fs::copy(&video_path, &dest_video)
+    let (src, dest) = (video_path.clone(), dest_video.clone());
+    tauri::async_runtime::spawn_blocking(move || copy_with_progress(&app, &src, &dest))
+        .await
+        .map_err(|e| format!("Failed to copy video: {}", e))?
         .map_err(|e| format!("Failed to copy video: {}", e))?;
 
     // Create empty codes.txt

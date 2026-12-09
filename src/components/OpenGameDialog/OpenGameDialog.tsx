@@ -18,7 +18,7 @@ const OpenGameDialog: React.FC<OpenGameDialogProps> = ({ isOpen, onClose }) => {
   const [search, setSearch] = useState("");
   
   const setCurrentGame = useGameStore((state) => state.setCurrentGame);
-  const { setRallies, setScores, setCurrentSet } = useScoutingStore();
+  const { setRallies, setScores, setCurrentSet, reset: resetScouting } = useScoutingStore();
 
   useEffect(() => {
     if (isOpen) {
@@ -92,6 +92,7 @@ const OpenGameDialog: React.FC<OpenGameDialogProps> = ({ isOpen, onClose }) => {
       }
 
       const restored = recomputeRallies(rallies);
+      resetScouting();
       setRallies(restored.rallies);
       setScores(restored.leftScore, restored.rightScore);
       setCurrentSet(restored.currentSet);
