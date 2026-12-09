@@ -102,7 +102,7 @@ const CodesHistory: React.FC<CodesHistoryProps> = ({ onRallyClick, onSeekTo }) =
       </div>
 
       <div className="shrink-0 border-t border-zinc-700 py-1.5 text-center text-[11px] text-zinc-500">
-        Created with <span className="text-red-500">♥</span> Rayen Mhamdi
+        Created with <span className="text-red-500">♥</span> by Rayen Mhamdi
       </div>
 
       {/* Context Menu */}

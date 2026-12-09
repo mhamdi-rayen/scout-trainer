@@ -18,6 +18,8 @@ When I thought about what a learner really needs, it came down to three things:
 
 That's all. Scout Trainer is the simplest thing I could build to help me, and anyone else in the same spot, learn how to scout.
 
+I'm learning scouting with the help of **Sofiene Jerbi**, an international scouter from Tunisia, who reviews my codes and teaches me what is right and what is not. Thank you, Sofiene!
+
 Be honest with yourself though: you still need someone experienced to tell you whether your codes are right. Scout Trainer **does not replace** DataVolley or VolleyStation. It's a training companion that helps you practice before you step into the professional tools.
 
 ## Screenshots
@@ -48,6 +50,7 @@ Be honest with yourself though: you still need someone experienced to tell you w
 - Slow-motion playback (0.1x to 1x), jump buttons (small/large, configurable), full screen
 - Code input with customizable key mappings
 - Rally history (newest first) with live score, set tracking and "Set End" marks
+- Click any rally to jump straight to that moment in the video
 - Right-click a rally to mark/unmark end of set or remove it
 - Games and settings are saved in `Documents\ScoutTrainer`
 
@@ -55,7 +58,7 @@ Be honest with yourself though: you still need someone experienced to tell you w
 
 | Action | Shortcut |
 | --- | --- |
-| Play / pause | `Space` |
+| Play / pause | `Ctrl` + `Space` |
 | Speed buttons | `Ctrl` + `1`..`5` |
 | Small jump back / forward | `Shift` + `←` / `→` |
 | Large jump back / forward | `Ctrl` + `←` / `→` |
@@ -134,3 +137,7 @@ Contributions are welcome!
 ## License
 
 This project is open source and **will stay open source forever**. See the [LICENSE](LICENSE) file.
+
+## Thank you
+
+A big thank you to **Sofiene Jerbi**, an international scouter from Tunisia and my mentor, for helping me start my journey with volleyball scouting. This project exists because of his guidance and patience.

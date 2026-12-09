@@ -1,0 +1,118 @@
+name: Release
+
+on:
+  push:
+    branches: [production]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read version from package.json
+        id: version
+        shell: pwsh
+        run: |
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          "version=$version" >> $env:GITHUB_OUTPUT
+          "tag=v$version" >> $env:GITHUB_OUTPUT
+
+      - name: Fail if this version was already released
+        shell: pwsh
+        run: |
+          git fetch --tags --quiet
+          if (git tag --list "${{ steps.version.outputs.tag }}") {
+            Write-Error "Tag ${{ steps.version.outputs.tag }} already exists. Bump the version in package.json, src-tauri/tauri.conf.json and src-tauri/Cargo.toml before merging into production."
+            exit 1
+          }
+
+      - name: Check the changelog has this version
+        shell: pwsh
+        run: |
+          if (-not (Select-String -Path CHANGELOG.md -Pattern "^## \[${{ steps.version.outputs.version }}\]" -Quiet)) {
+            Write-Error "Add a '## [${{ steps.version.outputs.version }}]' section to CHANGELOG.md before releasing."
+            exit 1
+          }
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build app
+        run: npm run build
+
+      - name: Install Inno Setup
+        shell: pwsh
+        run: choco install innosetup -y --no-progress
+
+      - name: Build installer
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { $iscc = "$env:ProgramFiles\Inno Setup 6\ISCC.exe" }
+          & $iscc "/DMyAppVersion=${{ steps.version.outputs.version }}" installer.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Generate SHA-256 checksum
+        id: checksum
+        shell: pwsh
+        run: |
+          $file = Get-Item "installer-output\ScoutTrainer-Setup-${{ steps.version.outputs.version }}.exe"
+          $hash = (Get-FileHash $file.FullName -Algorithm SHA256).Hash.ToLower()
+          "$hash  $($file.Name)" | Out-File -FilePath "$($file.FullName).sha256" -Encoding ascii
+          "hash=$hash" >> $env:GITHUB_OUTPUT
+          "name=$($file.Name)" >> $env:GITHUB_OUTPUT
+
+      - name: Write release notes header
+        shell: pwsh
+        run: |
+          @"
+          ## Scout Trainer ${{ steps.version.outputs.tag }}
+
+          Download **${{ steps.checksum.outputs.name }}** below and run it.
+
+          > Windows may show a "Windows protected your PC" / unknown publisher warning because the installer is not code-signed yet. Click **More info**, then **Run anyway**.
+
+          **SHA-256**
+          ``````
+          ${{ steps.checksum.outputs.hash }}  ${{ steps.checksum.outputs.name }}
+          ``````
+          To verify: ``Get-FileHash .\${{ steps.checksum.outputs.name }} -Algorithm SHA256``
+
+          ---
+
+          "@ | Out-File -FilePath release-notes.md -Encoding utf8
+
+          $section = Get-Content CHANGELOG.md -Raw | Select-String -Pattern "(?ms)^## \[${{ steps.version.outputs.version }}\][^\r\n]*\r?\n(.*?)(?=^## \[|\z)"
+          if (-not $section) { Write-Error "CHANGELOG.md has no section for ${{ steps.version.outputs.version }}"; exit 1 }
+          $section.Matches[0].Groups[1].Value.Trim() | Out-File -FilePath release-notes.md -Encoding utf8 -Append
+
+      - name: Publish GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.version.outputs.tag }}
+          name: Scout Trainer ${{ steps.version.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          body_path: release-notes.md
+          files: |
+            installer-output/ScoutTrainer-Setup-${{ steps.version.outputs.version }}.exe
+            installer-output/ScoutTrainer-Setup-${{ steps.version.outputs.version }}.exe.sha256

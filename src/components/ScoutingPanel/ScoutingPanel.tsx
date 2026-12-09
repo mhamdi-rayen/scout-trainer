@@ -53,7 +53,7 @@ const ScoutingPanel: React.FC<ScoutingPanelProps> = ({ currentVideoTime, onCodeS
   const inputRef = React.useRef<HTMLInputElement>(null);
   React.useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.ctrlKey || e.metaKey || e.altKey || e.key.length !== 1 || e.key === " ") return;
+      if (e.ctrlKey || e.metaKey || e.altKey || e.key.length !== 1) return;
       const target = e.target as HTMLElement;
       if (["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName) && target.getAttribute("type") !== "range") return;
       if (target.isContentEditable || document.querySelector(".fixed.inset-0")) return;

@@ -1,0 +1,63 @@
+# Changelog
+
+All notable changes to Scout Trainer are listed here. Each release on GitHub uses the matching section as its description.
+
+## [1.0.0] - 2026-12-09
+
+### Video
+- Play video from your disk, fully offline
+- Slow-motion playback: 0.1x, 0.25x, 0.5x, 0.75x and 1x
+- Small and large jump buttons (`<`, `>`, `<<`, `>>`), with durations you choose in Settings
+- Full screen mode that keeps the scouting panel visible
+- Click on the video to play or pause
+- Time display without milliseconds
+
+### Scouting
+- Code input with customizable key mappings
+- Point keys to assign the rally to the left or right team
+- Typing anywhere focuses the code input
+- Mapped keys no longer type the original character
+- Long codes wrap at 30 characters
+
+### Rally history
+- Newest rally on top
+- Live score, coloured by who scored (blue for the left team, red for the right team)
+- Click a rally to jump to it in the video
+- Right-click a rally to mark or unmark it as the end of a set (shown with a "Set End" tag)
+- Right-click a rally to remove it, with scores and sets recalculated
+
+### Games
+- New Game: pick a video and name your game
+- Open Game with a search bar by title, and a scrollable list for more than four games
+- Close Game button to return to the start screen
+- Games and settings saved in `Documents\ScoutTrainer`
+- Settings from the old `%APPDATA%` location are migrated automatically (old games are not)
+
+### Shortcuts
+- `Ctrl` + `Space`: play / pause (plain `Space` now types in the code input)
+- `Ctrl` + `1`..`5`: playback speeds
+- `Shift` + `←` / `→`: small jump
+- `Ctrl` + `←` / `→`: large jump
+- `F11`: full screen
+- Shortcuts are shown under each button
+
+### App
+- New app icon
+- Start screen with the logo, name and version
+- Version shown in the window title
+- Help button (?) that opens the PDF guide
+- Styled scrollbars
+- "Created with ♥ by Rayen Mhamdi" in the app and the installer
+
+### Distribution
+- Windows installer built with Inno Setup
+- Automated GitHub release with a SHA-256 checksum
+
+### Fixes
+- Video panel and buttons fit correctly
+- Video playback works in the release build
+- Rally IDs no longer cause an invalid-argument error
+
+## [0.1.0]
+
+- First release

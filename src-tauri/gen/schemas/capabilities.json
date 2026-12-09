@@ -1,1 +1,1 @@
-{"default":{"identifier":"default","description":"Default app capability","local":true,"windows":["main"],"permissions":["core:window:allow-create","core:window:allow-close","core:app:allow-exit","dialog:allow-open"]}}
+{"default":{"identifier":"default","description":"Default app capability","local":true,"windows":["main"],"permissions":["core:window:allow-create","core:window:allow-close","core:app:allow-exit","dialog:allow-open","core:window:allow-set-title"]}}
