@@ -34,8 +34,11 @@ Thumbs.db
 # Games directory
 /games
 
-# Installer output
-installer-output
+# Release build output
+/app
+/release
+/msix-layout
+/store
 
 # Internal working notes
 ARCHITECTURE.md

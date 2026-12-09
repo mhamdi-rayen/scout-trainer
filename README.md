@@ -85,7 +85,6 @@ Documents\ScoutTrainer\
 - [Rust](https://rustup.rs/) (stable toolchain; make sure `%USERPROFILE%\.cargo\bin` is on your `PATH`)
 - Microsoft C++ Build Tools ("Desktop development with C++"), see the [Tauri prerequisites](https://tauri.app/start/prerequisites/)
 - Microsoft Edge WebView2 runtime (already installed on Windows 11)
-- Optional, for the installer: [Inno Setup](https://jrsoftware.org/isinfo.php)
 
 ### Run
 
@@ -104,21 +103,15 @@ The first run compiles the Rust backend and takes a few minutes. Restart your te
 npm run build
 ```
 
-Output: `src-tauri\target\release\scout-trainer.exe`
+Output: `src-tauri\target\release\scout-trainer.exe`. Keep `helper.pdf` next to the exe so the Help button works.
 
-### Build the installer (optional)
-
-```bash
-"C:\Program Files\Inno Setup 7\ISCC.exe" installer.iss
-```
-
-Output: `installer-output\ScoutTrainer-Setup-<version>.exe`
+Releases are built by `.github/workflows/release.yml`. It publishes a portable ZIP (`scout-trainer.exe` signed with SignPath + `helper.pdf`) on GitHub, and builds the Microsoft Store MSIX (manifest in `msix/AppxManifest.xml`), which the Store signs.
 
 ## Project structure
 
 - `src/` - React + TypeScript + Tailwind UI (components, stores, hooks, utils)
 - `src-tauri/` - Rust backend (file system, game/codes persistence)
-- `installer.iss` - Inno Setup installer script
+- `msix/` - MSIX package manifest template
 
 ## Ideas / roadmap
 

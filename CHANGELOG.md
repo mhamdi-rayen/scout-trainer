@@ -2,6 +2,17 @@
 
 All notable changes to Scout Trainer are listed here. Each release on GitHub uses the matching section as its description.
 
+## [1.4.0] - 2026-12-09
+
+### Fixes
+- The version number is shown again next to the title on the home screen and in the window title bar
+
+### Distribution
+- Scout Trainer is now released as a portable ZIP (unzip and run, no installation) and on the Microsoft Store
+- `scout-trainer.exe` is code-signed with SignPath; the Store package is signed by Microsoft
+- The Inno Setup installer and the Sigstore attestation were removed
+- Checksums for all release files are in `SHA256SUMS.txt`
+
 ## [1.3.0] - 2026-12-09
 
 ### Distribution
