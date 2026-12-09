@@ -74,6 +74,34 @@ jobs:
           & $iscc "/DMyAppVersion=${{ steps.version.outputs.version }}" installer.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      - name: Install SignPath PowerShell module
+        shell: pwsh
+        run: Install-Module -Name SignPath -Scope CurrentUser -Force
+
+      - name: Sign installer with SignPath
+        shell: pwsh
+        env:
+          SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_KEY }}
+        run: |
+          if (-not $env:SIGNPATH_API_TOKEN) { Write-Error "SIGNPATH_API_KEY secret is not set"; exit 1 }
+          $installer = "installer-output\ScoutTrainer-Setup-${{ steps.version.outputs.version }}.exe"
+          New-Item -ItemType Directory -Force installer-signed | Out-Null
+          $signed = "installer-signed\ScoutTrainer-Setup-${{ steps.version.outputs.version }}.exe"
+
+          Submit-SigningRequest `
+            -InputArtifactPath $installer `
+            -ApiToken $env:SIGNPATH_API_TOKEN `
+            -OrganizationId "f232f5c3-99fb-4310-9611-47d0c3babb9d" `
+            -ProjectSlug "scout_trainer" `
+            -SigningPolicySlug "scout_trainer" `
+            -OutputArtifactPath $signed `
+            -WaitForCompletion
+
+          $sig = Get-AuthenticodeSignature $signed
+          Write-Host "Signature status: $($sig.Status) - $($sig.SignerCertificate.Subject)"
+          if (-not $sig.SignerCertificate) { Write-Error "SignPath returned an installer without a signature"; exit 1 }
+          Copy-Item $signed $installer -Force
+
       - name: Generate SHA-256 checksum
         id: checksum
         shell: pwsh
@@ -120,12 +148,19 @@ jobs:
       - name: Write release notes header
         shell: pwsh
         run: |
+          $sig = Get-AuthenticodeSignature "installer-output\${{ steps.checksum.outputs.name }}"
+          if ($sig.Status -eq 'Valid') {
+            $publisher = $sig.SignerCertificate.GetNameInfo('SimpleName', $false)
+            $smartScreen = "The installer is code-signed by **$publisher** (SignPath). Windows may still show a ""Windows protected your PC"" warning for a new release until it builds SmartScreen reputation. Click **More info**, then **Run anyway**."
+          } else {
+            $smartScreen = "Windows may show a ""Windows protected your PC"" / unknown publisher warning because the installer does not have a Windows (Authenticode) code signature. Click **More info**, then **Run anyway**."
+          }
           @"
           ## Scout Trainer ${{ steps.version.outputs.tag }}
 
           Download **${{ steps.checksum.outputs.name }}** below and run it.
 
-          > Windows may show a "Windows protected your PC" / unknown publisher warning because the installer does not have a Windows (Authenticode) code signature. Click **More info**, then **Run anyway**.
+          > $smartScreen
 
           **SHA-256**
           ``````
