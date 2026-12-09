@@ -2,6 +2,12 @@
 
 All notable changes to Scout Trainer are listed here. Each release on GitHub uses the matching section as its description.
 
+## [1.4.1] - 2026-12-09
+
+### Distribution
+- The release pipeline is split into separate jobs: Prepare, Build, Sign, Portable ZIP, Store MSIX, VirusTotal scan, GitHub release and Microsoft Store
+- Added a privacy policy (`PRIVACY.txt`)
+
 ## [1.4.0] - 2026-12-09
 
 ### Fixes
