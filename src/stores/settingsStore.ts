@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { KeyboardConfig, KeyboardMapping } from "../types/keyboard";
+import type { GameFormat } from "../types/gameFormat";
 import { invoke } from "@tauri-apps/api/core";
 
 const DEFAULT_CONFIG: KeyboardConfig = {
@@ -11,6 +12,7 @@ const DEFAULT_CONFIG: KeyboardConfig = {
   ],
   leftPTKey: undefined,
   rightPTKey: undefined,
+  lineupToggleKey: "ctrl+l",
   jumpSmallSeconds: 5,
   jumpLargeSeconds: 30,
 };
@@ -25,6 +27,8 @@ interface SettingsStore {
   updateMapping: (source: string, mapping: KeyboardMapping) => Promise<void>;
   setLeftPTKey: (key: string | undefined) => Promise<void>;
   setRightPTKey: (key: string | undefined) => Promise<void>;
+  setLineupToggleKey: (key: string | undefined) => Promise<void>;
+  setGameFormats: (formats: GameFormat[]) => Promise<void>;
   loadSettings: () => Promise<void>;
 }
 
@@ -99,6 +103,14 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
       leftPTKey: key,
     };
     await get().updateKeyboardConfig(updatedConfig);
+  },
+
+  setGameFormats: async (formats) => {
+    await get().updateKeyboardConfig({ ...get().keyboardConfig, gameFormats: formats });
+  },
+
+  setLineupToggleKey: async (key) => {
+    await get().updateKeyboardConfig({ ...get().keyboardConfig, lineupToggleKey: key });
   },
 
   setRightPTKey: async (key) => {

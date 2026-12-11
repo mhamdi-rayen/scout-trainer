@@ -1,203 +1,181 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { Plus, Trash2 } from "lucide-react";
 import { useSettingsStore } from "../../stores/settingsStore";
 import { KeyboardMapping } from "../../types/keyboard";
-import { X, Plus, Trash2 } from "lucide-react";
+import { comboFromEvent, comboLabel } from "../../utils/shortcut";
+import { Field } from "../FormFields/FormFields";
+import Modal from "../Modal/Modal";
+import GameFormatsSection from "./GameFormatsSection";
 
 interface KeyboardMappingDialogProps {
   isOpen: boolean;
   onClose: () => void;
 }
 
+const TABS = [
+  { id: "general", label: "General" },
+  { id: "keyboard", label: "Keyboard mapping" },
+  { id: "shortcuts", label: "Shortcuts" },
+] as const;
+
 const KeyboardMappingDialog: React.FC<KeyboardMappingDialogProps> = ({ isOpen, onClose }) => {
-  const { keyboardConfig, addMapping, removeMapping, setLeftPTKey, setRightPTKey, setJumpSeconds } = useSettingsStore();
+  const [tab, setTab] = useState<(typeof TABS)[number]["id"]>("general");
+  const { keyboardConfig, addMapping, removeMapping, setLeftPTKey, setRightPTKey, setJumpSeconds, setLineupToggleKey } =
+    useSettingsStore();
   const [newMappingSource, setNewMappingSource] = useState("");
   const [newMappingValue, setNewMappingValue] = useState("");
-  const [listeningFor, setListeningFor] = useState<"left_pt" | "right_pt" | null>(null);
+  const [listeningFor, setListeningFor] = useState<"left_pt" | "right_pt" | "lineup_toggle" | null>(null);
+  const [storagePath, setStoragePath] = useState("");
+  const [storageError, setStorageError] = useState("");
+  const [storageAttempt, setStorageAttempt] = useState(0);
 
-  const handleKeyPress = (e: React.KeyboardEvent) => {
-    if (listeningFor === "left_pt") {
-      e.preventDefault();
-      setLeftPTKey(e.key.toLowerCase());
+  useEffect(() => {
+    if (!isOpen) return;
+    let active = true;
+    setStoragePath("");
+    setStorageError("");
+    invoke<string>("ensure_scout_trainer_dir")
+      .then((path) => { if (active) setStoragePath(path); })
+      .catch((error: unknown) => { if (active) setStorageError(`Failed to locate data storage: ${String(error)}`); });
+    return () => { active = false; };
+  }, [isOpen, storageAttempt]);
+
+  const handleKeyPress = (event: React.KeyboardEvent) => {
+    if (listeningFor === "lineup_toggle") {
+      event.preventDefault();
+      const combo = comboFromEvent(event);
+      if (!combo || !(event.ctrlKey || event.altKey)) return;
+      setLineupToggleKey(combo);
+      setListeningFor(null);
+    } else if (listeningFor === "left_pt") {
+      event.preventDefault();
+      setLeftPTKey(event.key.toLowerCase());
       setListeningFor(null);
     } else if (listeningFor === "right_pt") {
-      e.preventDefault();
-      setRightPTKey(e.key.toLowerCase());
+      event.preventDefault();
+      setRightPTKey(event.key.toLowerCase());
       setListeningFor(null);
     }
   };
 
   const handleAddMapping = () => {
     if (!newMappingSource.trim() || !newMappingValue.trim()) return;
-
     const mapping: KeyboardMapping = {
-      source: newMappingSource.toLowerCase(),
-      action: "insert",
-      value: newMappingValue.toUpperCase(),
+      source: newMappingSource.toLowerCase(), action: "insert", value: newMappingValue.toUpperCase(),
     };
-
     addMapping(mapping);
     setNewMappingSource("");
     setNewMappingValue("");
   };
 
+  const close = () => {
+    setListeningFor(null);
+    onClose();
+  };
+
   if (!isOpen) return null;
 
-  return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-      <div className="bg-zinc-800 rounded-lg shadow-xl w-[600px] max-h-[700px] p-6 border border-zinc-700 flex flex-col">
-        <div className="flex justify-between items-center mb-4">
-          <h2 className="text-xl font-bold text-white">Keyboard Mapping Configuration</h2>
-          <button
-            onClick={onClose}
-            className="text-zinc-400 hover:text-white transition-colors"
-          >
-            <X size={20} />
-          </button>
+  const moveTab = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    const index = TABS.findIndex((item) => item.id === tab);
+    let next: number;
+    switch (event.key) {
+      case "ArrowRight": next = (index + 1) % TABS.length; break;
+      case "ArrowLeft": next = (index + TABS.length - 1) % TABS.length; break;
+      case "Home": next = 0; break;
+      case "End": next = TABS.length - 1; break;
+      default: return;
+    }
+    event.preventDefault();
+    setTab(TABS[next].id);
+    event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus();
+  };
+
+  return <Modal title="Settings" onClose={close} wide>
+    <div className="command-dialog-body">
+      <div className="command-tabs" role="tablist" aria-label="Settings categories" onKeyDown={moveTab}>
+        {TABS.map((item) => <button key={item.id} type="button" role="tab" id={`settings-tab-${item.id}`}
+          aria-controls={`settings-panel-${item.id}`} aria-selected={tab === item.id} tabIndex={tab === item.id ? 0 : -1}
+          className="command-tab" onClick={() => { setListeningFor(null); setTab(item.id); }}>{item.label}</button>)}
+      </div>
+      <div role="tabpanel" id={`settings-panel-${tab}`} aria-labelledby={`settings-tab-${tab}`} className="command-stack" style={{ minHeight: 340 }}>
+      {tab === "general" && <>
+      <section className="command-section" aria-labelledby="settings-storage">
+        <h3 id="settings-storage">Data storage</h3>
+        {storageError ? <div className="command-stack">
+          <p role="alert">{storageError}</p>
+          <button type="button" className="command-button" onClick={() => setStorageAttempt((attempt) => attempt + 1)}>Retry</button>
+        </div> : <p className="break-all" role="status">{storagePath || "Loading data folder..."}</p>}
+        <p className="command-muted">Teams, seasons, games, settings, highlights and exports are stored here. Browser cache and temporary files use Windows application cache. Source videos stay in their original locations.</p>
+      </section>
+      <section className="command-section" aria-labelledby="settings-video-jump">
+        <h3 id="settings-video-jump">Video jump</h3>
+        <div className="command-grid">
+          <Field label="Small jump (seconds)"><input type="number" min={1} value={keyboardConfig.jumpSmallSeconds ?? 5}
+            onChange={(event) => setJumpSeconds(Math.max(1, Number(event.target.value) || 1), keyboardConfig.jumpLargeSeconds ?? 30)} /></Field>
+          <Field label="Large jump (seconds)"><input type="number" min={1} value={keyboardConfig.jumpLargeSeconds ?? 30}
+            onChange={(event) => setJumpSeconds(keyboardConfig.jumpSmallSeconds ?? 5, Math.max(1, Number(event.target.value) || 1))} /></Field>
         </div>
-
-        <div className="flex-1 overflow-y-auto space-y-6 mb-6">
-          {/* Character Mappings */}
-          <div>
-            <h3 className="text-sm font-semibold text-zinc-300 mb-3">Code Character Mappings</h3>
-            <div className="space-y-2 mb-3">
-              {keyboardConfig.mappings.map((mapping) => (
-                <div
-                  key={mapping.source}
-                  className="flex items-center gap-2 bg-zinc-700 p-2 rounded"
-                >
-                  <code className="flex-1 font-mono text-green-400">{mapping.source}</code>
-                  <span className="text-zinc-400">→</span>
-                  <code className="font-mono text-blue-400">{mapping.value}</code>
-                  <button
-                    onClick={() => removeMapping(mapping.source)}
-                    className="p-1 hover:bg-zinc-600 rounded transition-colors text-red-400"
-                  >
-                    <Trash2 size={16} />
-                  </button>
-                </div>
-              ))}
-            </div>
-
-            {/* Add New Mapping */}
-            <div className="bg-zinc-700 p-3 rounded space-y-2">
-              <div className="flex gap-2">
-                <input
-                  type="text"
-                  value={newMappingSource}
-                  onChange={(e) => setNewMappingSource(e.target.value.substring(0, 1))}
-                  placeholder="Key"
-                  maxLength={1}
-                  className="w-16 px-2 py-1 bg-zinc-600 border border-zinc-500 rounded text-white text-center font-mono"
-                />
-                <span className="text-zinc-400 flex items-center">→</span>
-                <input
-                  type="text"
-                  value={newMappingValue}
-                  onChange={(e) => setNewMappingValue(e.target.value.substring(0, 1).toUpperCase())}
-                  placeholder="Character"
-                  maxLength={1}
-                  className="w-16 px-2 py-1 bg-zinc-600 border border-zinc-500 rounded text-white text-center font-mono"
-                />
-                <button
-                  onClick={handleAddMapping}
-                  className="flex-1 px-3 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded transition-colors flex items-center justify-center gap-2"
-                >
-                  <Plus size={16} />
-                  Add
-                </button>
-              </div>
-            </div>
-          </div>
-
-          {/* Point Assignment Keys */}
-          <div className="border-t border-zinc-600 pt-4">
-            <h3 className="text-sm font-semibold text-zinc-300 mb-3">Point Assignment Keys</h3>
-
-            <div className="space-y-2">
-              <div className="bg-zinc-700 p-3 rounded flex items-center justify-between">
-                <div className="flex-1">
-                  <label className="text-sm text-zinc-300">Left PT Key</label>
-                  <div className="mt-1 font-mono text-blue-400">
-                    {keyboardConfig.leftPTKey ? keyboardConfig.leftPTKey.toUpperCase() : "Not assigned"}
-                  </div>
-                </div>
-                <button
-                  onClick={() => setListeningFor(listeningFor === "left_pt" ? null : "left_pt")}
-                  onKeyDown={handleKeyPress}
-                  className={`px-3 py-1 rounded transition-colors ${
-                    listeningFor === "left_pt"
-                      ? "bg-green-600 text-white animate-pulse"
-                      : "bg-zinc-600 hover:bg-zinc-500 text-zinc-200"
-                  }`}
-                >
-                  {listeningFor === "left_pt" ? "Press a key..." : "Assign"}
-                </button>
-              </div>
-
-              <div className="bg-zinc-700 p-3 rounded flex items-center justify-between">
-                <div className="flex-1">
-                  <label className="text-sm text-zinc-300">Right PT Key</label>
-                  <div className="mt-1 font-mono text-red-400">
-                    {keyboardConfig.rightPTKey ? keyboardConfig.rightPTKey.toUpperCase() : "Not assigned"}
-                  </div>
-                </div>
-                <button
-                  onClick={() => setListeningFor(listeningFor === "right_pt" ? null : "right_pt")}
-                  onKeyDown={handleKeyPress}
-                  className={`px-3 py-1 rounded transition-colors ${
-                    listeningFor === "right_pt"
-                      ? "bg-green-600 text-white animate-pulse"
-                      : "bg-zinc-600 hover:bg-zinc-500 text-zinc-200"
-                  }`}
-                >
-                  {listeningFor === "right_pt" ? "Press a key..." : "Assign"}
-                </button>
-              </div>
-            </div>
-          </div>
-          {/* Video Jump */}
-          <div className="border-t border-zinc-600 pt-4">
-            <h3 className="text-sm font-semibold text-zinc-300 mb-3">Video Jump (seconds)</h3>
-            <div className="bg-zinc-700 p-3 rounded flex gap-6">
-              <label className="flex items-center gap-2 text-sm text-zinc-300">
-                &lt; / &gt;
-                <input
-                  type="number"
-                  min={1}
-                  value={keyboardConfig.jumpSmallSeconds ?? 5}
-                  onChange={(e) =>
-                    setJumpSeconds(Math.max(1, Number(e.target.value) || 1), keyboardConfig.jumpLargeSeconds ?? 30)
-                  }
-                  className="w-20 px-2 py-1 bg-zinc-600 border border-zinc-500 rounded text-white text-center font-mono"
-                />
-              </label>
-              <label className="flex items-center gap-2 text-sm text-zinc-300">
-                &lt;&lt; / &gt;&gt;
-                <input
-                  type="number"
-                  min={1}
-                  value={keyboardConfig.jumpLargeSeconds ?? 30}
-                  onChange={(e) =>
-                    setJumpSeconds(keyboardConfig.jumpSmallSeconds ?? 5, Math.max(1, Number(e.target.value) || 1))
-                  }
-                  className="w-20 px-2 py-1 bg-zinc-600 border border-zinc-500 rounded text-white text-center font-mono"
-                />
-              </label>
-            </div>
-          </div>
+      </section>
+      <GameFormatsSection />
+      </>}
+      {tab === "keyboard" && <>
+      <p className="command-notice">Scouting controls. Changes are saved automatically.</p>
+      <section className="command-section" aria-labelledby="settings-mappings">
+        <h3 id="settings-mappings">Code character mappings</h3>
+        {keyboardConfig.mappings.map((mapping) => <div key={mapping.source} className="command-row">
+          <div className="flex items-center gap-3"><kbd className="dialog-key">{mapping.source}</kbd><span aria-hidden="true">to</span><code className="dialog-mapping-value">{mapping.value}</code></div>
+          <button type="button" className="delete-icon-button" aria-label={`Delete mapping ${mapping.source}`}
+            title={`Delete mapping ${mapping.source}`} onClick={() => removeMapping(mapping.source)}><Trash2 size={16} aria-hidden="true" /></button>
+        </div>)}
+        <div className="command-grid">
+          <Field label="Key"><input value={newMappingSource} maxLength={1} placeholder="e.g., a"
+            onChange={(event) => setNewMappingSource(event.target.value.substring(0, 1))} /></Field>
+          <Field label="Character"><input value={newMappingValue} maxLength={1} placeholder="e.g., K"
+            onChange={(event) => setNewMappingValue(event.target.value.substring(0, 1).toUpperCase())} /></Field>
         </div>
-
-        <div className="flex gap-3 pt-4 border-t border-zinc-700">
-          <button
-            onClick={onClose}
-            className="flex-1 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded transition-colors font-medium"
-          >
-            Done
-          </button>
+        <button type="button" className="command-button command-accent flex items-center gap-2" onClick={handleAddMapping}
+          disabled={!newMappingSource.trim() || !newMappingValue.trim()}><Plus size={14} />Add mapping</button>
+      </section>
+      <section className="command-section" aria-labelledby="settings-point-keys">
+        <h3 id="settings-point-keys">Point assignment keys</h3>
+        <div className="command-row">
+          <span>Left PT key</span><code>{keyboardConfig.leftPTKey?.toUpperCase() || "Not assigned"}</code>
+          <button type="button" className="command-button" aria-label="Assign left PT key"
+            aria-pressed={listeningFor === "left_pt"} onKeyDown={handleKeyPress}
+            onClick={() => setListeningFor(listeningFor === "left_pt" ? null : "left_pt")}>
+            {listeningFor === "left_pt" ? "Press a key..." : "Assign"}</button>
         </div>
+        <div className="command-row">
+          <span>Right PT key</span><code>{keyboardConfig.rightPTKey?.toUpperCase() || "Not assigned"}</code>
+          <button type="button" className="command-button" aria-label="Assign right PT key"
+            aria-pressed={listeningFor === "right_pt"} onKeyDown={handleKeyPress}
+            onClick={() => setListeningFor(listeningFor === "right_pt" ? null : "right_pt")}>
+            {listeningFor === "right_pt" ? "Press a key..." : "Assign"}</button>
+        </div>
+      </section>
+      </>}
+      {tab === "shortcuts" && <>
+      <section className="command-section" aria-labelledby="settings-lineup">
+        <h3 id="settings-lineup">Lineup overlay</h3>
+        <p className="command-muted">Show / hide shortcut requires Ctrl or Alt.</p>
+        <div className="command-row">
+          <code>{keyboardConfig.lineupToggleKey ? comboLabel(keyboardConfig.lineupToggleKey) : "Not assigned"}</code>
+          <button type="button" className="command-button" aria-label="Assign lineup shortcut"
+            aria-pressed={listeningFor === "lineup_toggle"} onKeyDown={handleKeyPress}
+            onClick={() => setListeningFor(listeningFor === "lineup_toggle" ? null : "lineup_toggle")}>
+            {listeningFor === "lineup_toggle" ? "Press a shortcut..." : "Assign"}</button>
+        </div>
+      </section>
+      <section className="command-section" aria-labelledby="settings-fixed">
+        <h3 id="settings-fixed">Fixed shortcuts</h3>
+        <div className="command-row"><span>New item (season, team, game, reel)</span><kbd className="dialog-key">Ctrl</kbd><kbd className="dialog-key">+</kbd></div>
+        <div className="command-row"><span>Run a command</span><code>/</code></div>
+      </section>
+      </>}
       </div>
     </div>
-  );
+  </Modal>;
 };
 
 export default KeyboardMappingDialog;

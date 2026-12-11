@@ -2,6 +2,27 @@
 @tailwind components;
 @tailwind utilities;
 
+.dialog-drag-header { cursor: move; touch-action: none; }
+.dialog-drag-header[data-dragging="true"] { cursor: grabbing; }
+.dialog-drag-header:focus-visible { outline: 2px solid var(--dialog-focus); outline-offset: 3px; }
+.draggable-dialog { max-width: calc(100vw - 24px); max-height: calc(100dvh - 24px); overflow: auto; }
+.delete-icon-button {
+  display: inline-grid;
+  place-items: center;
+  width: var(--command-control-height, var(--library-control, 32px));
+  min-height: var(--command-control-height, var(--library-control, 32px));
+  flex-shrink: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: #a1a1aa;
+}
+.delete-icon-button:hover { color: #fca5a5; }
+.delete-icon-button:disabled { opacity: .5; cursor: not-allowed; }
+@media (pointer: coarse) {
+  .delete-icon-button { min-width: 44px; min-height: 44px; }
+}
+
 * {
   -webkit-user-select: none;
   user-select: none;

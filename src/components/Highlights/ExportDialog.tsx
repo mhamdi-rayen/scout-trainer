@@ -1,18 +1,20 @@
 import React, { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { save } from "@tauri-apps/plugin-dialog";
 import { CheckCircle2, FolderOpen, Play, X } from "lucide-react";
 import { ExportQuality, HighlightClip, OUTPUT_SIZES, clipRange } from "../../types/highlights";
 import { overlayPngBytes } from "../../utils/overlay";
+import { useDraggable } from "../../hooks/useDraggable";
 
 interface ExportDialogProps {
   isOpen: boolean;
   projectName: string;
+  projectId: string;
   quality: ExportQuality;
   clips: HighlightClip[];
-  videoPathFor: (clip: HighlightClip) => string | undefined;
+  videoFor: (clip: HighlightClip) => { path: string; offset: number } | undefined;
   onQualityChange: (quality: ExportQuality) => void;
+  onExported: (path: string) => void;
   onClose: () => void;
 }
 
@@ -29,19 +31,22 @@ const safeFileName = (name: string) => name.replace(/[<>:"/\\|?*]+/g, "").trim()
 const ExportDialog: React.FC<ExportDialogProps> = ({
   isOpen,
   projectName,
+  projectId,
   quality,
   clips,
-  videoPathFor,
+  videoFor,
   onQualityChange,
+  onExported,
   onClose,
 }) => {
-  const [outputPath, setOutputPath] = useState("");
   const [burnOverlay, setBurnOverlay] = useState(true);
   const [status, setStatus] = useState<Status>("idle");
   const [progress, setProgress] = useState<Progress | null>(null);
   const [error, setError] = useState("");
   const [ffmpegReady, setFfmpegReady] = useState(true);
   const savedPathRef = useRef("");
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const drag = useDraggable(dialogRef, "viewport", isOpen);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -55,40 +60,29 @@ const ExportDialog: React.FC<ExportDialogProps> = ({
 
   const exporting = status === "exporting";
 
-  const chooseFile = async () => {
-    const path = await save({
-      title: "Export highlights",
-      defaultPath: outputPath || `${safeFileName(projectName)}.mp4`,
-      filters: [{ name: "MP4 video", extensions: ["mp4"] }],
-    });
-    if (path) {
-      setOutputPath(/\.mp4$/i.test(path) ? path : `${path}.mp4`);
-      return path;
-    }
-    return null;
+  // Every export gets its own folder (reel name, time, id) holding one video, so nothing is ever overwritten.
+  const newExportPath = () => {
+    const stamp = new Date().toISOString().replace(/[-:]/g, "").replace("T", "-").slice(0, 15);
+    const name = safeFileName(projectName);
+    return invoke<string>("prepare_export_path", { folder: `${name}_${stamp}_${projectId.slice(0, 8)}`, file: `${name}.mp4` });
   };
 
   const startExport = async () => {
     setError("");
-    let target = outputPath;
-    if (!target) {
-      const chosen = await chooseFile();
-      if (!chosen) return;
-      target = /\.mp4$/i.test(chosen) ? chosen : `${chosen}.mp4`;
-    }
-
-    setStatus("exporting");
-    setProgress({ clip: 0, total: clips.length, percent: 0 });
-    const unlisten = await listen<Progress>("highlights-export-progress", (e) => setProgress(e.payload));
+    let unlisten: (() => void) | undefined;
     try {
+      const target = await newExportPath();
+      setStatus("exporting");
+      setProgress({ clip: 0, total: clips.length, percent: 0 });
+      unlisten = await listen<Progress>("highlights-export-progress", (e) => setProgress(e.payload));
       const { width, height } = OUTPUT_SIZES[quality];
       const requestClips = [];
       for (const clip of clips) {
         const { start, end } = clipRange(clip);
         requestClips.push({
-          videoPath: videoPathFor(clip) ?? "",
-          start,
-          end,
+          videoPath: videoFor(clip)?.path ?? "",
+          start: Math.max(0, start - (videoFor(clip)?.offset ?? 0)),
+          end: Math.max(0, end - (videoFor(clip)?.offset ?? 0)),
           overlayPng: burnOverlay ? await overlayPngBytes(clip, width, height) : null,
         });
       }
@@ -96,6 +90,7 @@ const ExportDialog: React.FC<ExportDialogProps> = ({
         request: { outputPath: target, width, height, clips: requestClips },
       });
       savedPathRef.current = saved;
+      onExported(saved);
       setStatus("done");
     } catch (err) {
       const message = String(err);
@@ -106,7 +101,7 @@ const ExportDialog: React.FC<ExportDialogProps> = ({
         setError(message);
       }
     } finally {
-      unlisten();
+      unlisten?.();
     }
   };
 
@@ -123,12 +118,17 @@ const ExportDialog: React.FC<ExportDialogProps> = ({
   return (
     <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50">
       <div
+        ref={dialogRef}
+        onKeyDown={(event) => event.stopPropagation()}
+        style={drag.style}
         role="dialog"
         aria-modal="true"
         aria-labelledby="export-title"
-        className="bg-zinc-800 rounded-lg shadow-xl w-[480px] p-6 border border-zinc-700"
+        className="draggable-dialog w-[480px]"
       >
-        <div className="flex justify-between items-center mb-4">
+        <div className="dialog-drag-header flex justify-between items-center mb-4" {...drag.pointerHandlers}
+          data-dragging={drag.dragging} tabIndex={0} onKeyDown={drag.onKeyDown}
+          title="Drag to move; focus the header and use arrow keys to move 10px, Shift + arrows for 1px">
           <h2 id="export-title" className="text-xl font-bold text-white">
             Export highlights
           </h2>
@@ -136,20 +136,20 @@ const ExportDialog: React.FC<ExportDialogProps> = ({
             onClick={onClose}
             disabled={exporting}
             aria-label="Close"
-            className="text-zinc-400 hover:text-white disabled:opacity-40 transition-colors"
+            className="command-button command-icon-button"
           >
             <X size={20} />
           </button>
         </div>
 
         {!ffmpegReady && (
-          <div className="mb-4 p-3 bg-red-900/50 border border-red-700 rounded text-red-200 text-sm">
+          <div className="dialog-alert mb-4 text-sm">
             FFmpeg was not found next to Scout Trainer, so videos cannot be exported. Download Scout Trainer again
             to restore it.
           </div>
         )}
         {error && (
-          <div role="alert" className="mb-4 p-3 bg-red-900/50 border border-red-700 rounded text-red-200 text-sm break-words">
+          <div role="alert" className="dialog-alert mb-4 text-sm break-words">
             {error}
           </div>
         )}
@@ -166,14 +166,14 @@ const ExportDialog: React.FC<ExportDialogProps> = ({
             <div className="flex gap-3">
               <button
                 onClick={() => invoke("show_in_folder", { path: savedPathRef.current }).catch((e) => setError(String(e)))}
-                className="flex-1 flex items-center justify-center gap-2 px-4 py-2 bg-zinc-700 hover:bg-zinc-600 text-white rounded transition-colors"
+                className="command-button flex-1 flex items-center justify-center gap-2"
               >
                 <FolderOpen size={16} /> Show in folder
               </button>
               <button
                 onClick={() => invoke("open_file", { path: savedPathRef.current }).catch((e) => setError(String(e)))}
                 autoFocus
-                className="flex-1 flex items-center justify-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded transition-colors font-medium"
+                className="command-button command-primary flex-1 flex items-center justify-center gap-2 font-medium"
               >
                 <Play size={16} /> Open video
               </button>
@@ -181,26 +181,9 @@ const ExportDialog: React.FC<ExportDialogProps> = ({
           </div>
         ) : (
           <div className="space-y-4">
-            <div>
-              <span className="block text-sm font-medium text-zinc-300 mb-1">File</span>
-              <div className="flex gap-2">
-                <input
-                  type="text"
-                  readOnly
-                  value={outputPath}
-                  placeholder="Choose where to save the video"
-                  aria-label="Output file"
-                  className="flex-1 min-w-0 px-3 py-2 bg-zinc-900 border border-zinc-600 rounded text-sm text-white placeholder-zinc-500"
-                />
-                <button
-                  onClick={chooseFile}
-                  disabled={exporting}
-                  className="px-3 py-2 bg-zinc-700 hover:bg-zinc-600 disabled:opacity-40 text-white text-sm rounded transition-colors"
-                >
-                  Browse...
-                </button>
-              </div>
-            </div>
+            <p className="command-muted">
+              The video is saved in its own folder inside Documents\ScoutTrainer\exports (reel name, date and time, id), so earlier exports are never replaced.
+            </p>
 
             <fieldset disabled={exporting}>
               <legend className="text-sm font-medium text-zinc-300 mb-1">Quality</legend>
@@ -254,14 +237,14 @@ const ExportDialog: React.FC<ExportDialogProps> = ({
               {exporting ? (
                 <button
                   onClick={cancelExport}
-                  className="flex-1 px-4 py-2 bg-zinc-700 hover:bg-zinc-600 text-white rounded transition-colors"
+                  className="command-button flex-1"
                 >
                   Cancel export
                 </button>
               ) : (
                 <button
                   onClick={onClose}
-                  className="flex-1 px-4 py-2 bg-zinc-700 hover:bg-zinc-600 text-white rounded transition-colors"
+                  className="command-button flex-1"
                 >
                   Close
                 </button>
@@ -269,7 +252,7 @@ const ExportDialog: React.FC<ExportDialogProps> = ({
               <button
                 onClick={startExport}
                 disabled={exporting || !ffmpegReady || clips.length === 0}
-                className="flex-1 px-4 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white rounded transition-colors font-medium"
+                className="command-button command-primary flex-1 font-medium"
               >
                 {exporting ? "Exporting..." : "Export"}
               </button>

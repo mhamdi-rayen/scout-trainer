@@ -1,6 +1,6 @@
 {
   "productName": "Scout Trainer",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "identifier": "com.scouttrainer.app",
   "build": {
     "beforeBuildCommand": "vite build",
@@ -11,6 +11,7 @@
   "app": {
     "windows": [
       {
+        "create": false,
         "title": "Scout Trainer",
         "width": 1600,
         "height": 900,
@@ -19,7 +20,7 @@
         "resizable": true,
         "fullscreen": false,
         "maximized": true,
-        "decorations": true,
+        "decorations": false,
         "dragDropEnabled": false
       }
     ],

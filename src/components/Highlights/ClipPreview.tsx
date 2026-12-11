@@ -7,6 +7,8 @@ import { overlayDataUrl } from "../../utils/overlay";
 interface ClipPreviewProps {
   clip: HighlightClip | null;
   videoPath?: string;
+  /** Start of this file on the game's combined timeline, for games made of several videos. */
+  timeOffset?: number;
   videoFound: boolean;
   /** Incremented to start playing the current clip from its beginning (used by "Play reel"). */
   playToken: number;
@@ -31,6 +33,7 @@ const isTypingTarget = (target: EventTarget | null) => {
 const ClipPreview: React.FC<ClipPreviewProps> = ({
   clip,
   videoPath,
+  timeOffset = 0,
   videoFound,
   playToken,
   onClipEnd,
@@ -46,7 +49,11 @@ const ClipPreview: React.FC<ClipPreviewProps> = ({
   const [time, setTime] = useState(0);
   const [rate, setRate] = useState(1);
 
-  const range = clip ? clipRange(clip) : null;
+  const range = useMemo(() => {
+    if (!clip) return null;
+    const full = clipRange(clip);
+    return { start: Math.max(0, full.start - timeOffset), end: Math.max(0, full.end - timeOffset) };
+  }, [clip, timeOffset]);
   const src = videoPath && videoFound ? convertFileSrc(videoPath) : "";
   const overlayUrl = useMemo(() => (clip ? overlayDataUrl(clip) : null), [clip]);
 

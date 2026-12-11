@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager, State};
 use uuid::Uuid;
+use super::filesystem::{cache_dir, data_dir};
 
 const FPS: u32 = 30;
 const CANCELLED: &str = "Export cancelled";
@@ -48,13 +49,65 @@ struct ExportProgress {
 }
 
 fn highlights_dir(app: &AppHandle) -> Result<PathBuf, String> {
-    let documents = app
-        .path()
-        .document_dir()
-        .map_err(|e| format!("Failed to locate Documents folder: {}", e))?;
-    let dir = documents.join("ScoutTrainer").join("highlights");
+    let dir = data_dir(app)?.join("highlights");
     fs::create_dir_all(&dir).map_err(|e| format!("Failed to create highlights folder: {}", e))?;
     Ok(dir)
+}
+
+#[tauri::command]
+pub fn get_exports_dir(app: AppHandle) -> Result<String, String> {
+    let directory = data_dir(&app)?.join("exports");
+    fs::create_dir_all(&directory)
+        .map_err(|e| format!("Failed to create exports folder: {e}"))?;
+    Ok(directory.to_string_lossy().to_string())
+}
+
+fn validate_export_destination(directory: &Path, output: &Path) -> Result<(), String> {
+    if !output.is_absolute() {
+        return Err("Choose an absolute path inside Documents\\ScoutTrainer\\exports".into());
+    }
+    let root = directory.canonicalize()
+        .map_err(|e| format!("Failed to locate exports folder: {e}"))?;
+    let parent = output.parent().ok_or("Invalid export path")?.canonicalize()
+        .map_err(|e| format!("Failed to locate export destination: {e}"))?;
+    if !parent.starts_with(&root) {
+        return Err("Export videos must be saved inside Documents\\ScoutTrainer\\exports".into());
+    }
+    match fs::symlink_metadata(output) {
+        Ok(_) => {
+            let resolved = output.canonicalize()
+                .map_err(|e| format!("Failed to resolve export destination: {e}"))?;
+            if !resolved.starts_with(&root) || !resolved.is_file() {
+                return Err("Export destination must be a file inside Documents\\ScoutTrainer\\exports".into());
+            }
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(format!("Failed to read export destination: {error}")),
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn validate_export_path(app: AppHandle, path: String) -> Result<String, String> {
+    validate_export_destination(Path::new(&get_exports_dir(app)?), Path::new(&path))?;
+    Ok(path)
+}
+
+/// Creates a dedicated folder inside the exports folder and returns the video path inside it.
+#[tauri::command]
+pub fn prepare_export_path(app: AppHandle, folder: String, file: String) -> Result<String, String> {
+    let valid = |name: &str| {
+        !name.is_empty() && name != "." && name != ".." && !name.contains(['/', '\\', ':'])
+    };
+    if !valid(&folder) || !valid(&file) {
+        return Err("Invalid export name".into());
+    }
+    let exports = PathBuf::from(get_exports_dir(app)?);
+    let directory = exports.join(&folder);
+    fs::create_dir_all(&directory).map_err(|e| format!("Failed to create the export folder: {e}"))?;
+    let output = directory.join(&file);
+    validate_export_destination(&exports, &output)?;
+    Ok(output.to_string_lossy().to_string())
 }
 
 fn project_file(app: &AppHandle, id: &str) -> Result<PathBuf, String> {
@@ -100,7 +153,7 @@ pub async fn delete_highlight_project(app: AppHandle, id: String) -> Result<(), 
 }
 
 /// FFmpeg ships next to scout-trainer.exe; in development it is fetched into src-tauri\ffmpeg.
-fn ffmpeg_path() -> Option<PathBuf> {
+pub(super) fn ffmpeg_path() -> Option<PathBuf> {
     let name = if cfg!(windows) { "ffmpeg.exe" } else { "ffmpeg" };
     let mut candidates = Vec::new();
     if let Ok(exe) = std::env::current_exe() {
@@ -117,7 +170,7 @@ pub fn is_ffmpeg_available() -> bool {
     ffmpeg_path().is_some()
 }
 
-fn new_command(program: &Path) -> Command {
+pub(super) fn new_command(program: &Path) -> Command {
     let mut cmd = Command::new(program);
     #[cfg(windows)]
     {
@@ -328,20 +381,29 @@ fn export(report: &dyn Fn(ExportProgress), state: &ExportState, request: &Export
 #[tauri::command]
 pub async fn export_highlights(app: AppHandle, request: ExportRequest) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
+        validate_export_destination(Path::new(&get_exports_dir(app.clone())?), Path::new(&request.output_path))?;
+        let temp = cache_dir(&app)?.join("tmp").join(format!("export-{}", Uuid::new_v4()));
         let state = app.state::<ExportState>();
         if state.running.swap(true, Ordering::SeqCst) {
             return Err("An export is already running".to_string());
         }
         state.cancelled.store(false, Ordering::SeqCst);
 
-        let temp = std::env::temp_dir().join(format!("scout-trainer-export-{}", Uuid::new_v4()));
         let report = |progress: ExportProgress| {
             let _ = app.emit(PROGRESS_EVENT, progress);
         };
         let result = export(&report, &state, &request, &temp);
-        let _ = fs::remove_dir_all(&temp);
+        let cleanup = match fs::remove_dir_all(&temp) {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(error) => Err(format!("Failed to clean up {}: {error}", temp.display())),
+        };
         state.running.store(false, Ordering::SeqCst);
-        result
+        match (result, cleanup) {
+            (result, Ok(())) => result,
+            (Ok(output), Err(error)) => Err(format!("Video saved to {output}, but {error}")),
+            (Err(error), Err(cleanup)) => Err(format!("{error}; {cleanup}")),
+        }
     })
     .await
     .map_err(|e| format!("Export failed: {}", e))?
@@ -389,6 +451,25 @@ pub fn show_in_folder(path: String) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn export_destinations_stay_in_exports_and_allow_existing_videos() {
+        let directory = std::env::temp_dir().join(format!("scout-export-path-test-{}", Uuid::new_v4()));
+        let exports = directory.join("exports");
+        let nested = exports.join("match");
+        fs::create_dir_all(&nested).unwrap();
+        assert!(validate_export_destination(&exports, &exports.join("new.mp4")).is_ok());
+        assert!(validate_export_destination(&exports, &nested.join("new.mp4")).is_ok());
+        let existing = exports.join("existing.mp4");
+        fs::write(&existing, "existing video").unwrap();
+        assert!(validate_export_destination(&exports, &existing).is_ok());
+        assert!(validate_export_destination(&exports, &directory.join("outside.mp4")).is_err());
+        assert!(validate_export_destination(&exports, &exports.join("..").join("escape.mp4")).is_err());
+        assert!(validate_export_destination(&exports, Path::new("relative.mp4")).is_err());
+        assert!(validate_export_destination(&exports, &nested).is_err());
+        assert_eq!(fs::read_to_string(existing).unwrap(), "existing video");
+        fs::remove_dir_all(directory).unwrap();
+    }
 
     /// Runs a real export when FFmpeg has been fetched (scripts\fetch-ffmpeg.ps1).
     #[test]

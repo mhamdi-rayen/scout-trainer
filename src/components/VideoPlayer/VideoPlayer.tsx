@@ -2,44 +2,74 @@ import React, { forwardRef, useState } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { useVideo } from "../../hooks/useVideo";
 import { useSettingsStore } from "../../stores/settingsStore";
+import { useViewStore } from "../../stores/viewStore";
 import { Play, Pause, Maximize, Minimize } from "lucide-react";
 
 interface VideoPlayerProps {
   videoPath?: string;
+  /** Ordered files that play as one video; lengths in seconds, same order. */
+  videos?: string[];
+  durations?: number[];
   onTimeUpdate?: (time: number) => void;
+  overlay?: React.ReactNode;
+}
+
+export interface PlayerHandle {
+  seek: (time: number) => void;
+  pause: () => void;
 }
 
 const PLAYBACK_SPEEDS = [0.1, 0.25, 0.5, 0.75, 1.0];
 
-const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
-  ({ videoPath, onTimeUpdate }, forwardedRef) => {
-    const { videoRef, play, pause, seek, setPlaybackRate } = useVideo();
+const VideoPlayer = forwardRef<PlayerHandle, VideoPlayerProps>(
+  ({ videoPath, videos, durations, onTimeUpdate, overlay }, forwardedRef) => {
+    const { videoRef, play, pause, setPlaybackRate } = useVideo();
     const [currentTime, setCurrentTime] = useState(0);
     const [duration, setDuration] = useState(0);
     const [playbackRate, setPlaybackRateState] = useState(1.0);
     const [playing, setPlaying] = useState(false);
     const [isFullscreen, setIsFullscreen] = useState(!!document.fullscreenElement);
-    const [videoSrc, setVideoSrc] = useState<string>("");
+    const [index, setIndex] = useState(0);
+    const pendingRef = React.useRef<{ time: number; play: boolean } | null>(null);
     const containerRef = React.useRef<HTMLDivElement>(null);
     const keyboardConfig = useSettingsStore((state) => state.keyboardConfig);
 
-    // Load video file via Tauri invoke and create blob URL
+    const list = React.useMemo(() => (videos?.length ? videos : videoPath ? [videoPath] : []), [videos, videoPath]);
+    const lengths = durations && durations.length === list.length ? durations : undefined;
+    const offsetOf = (i: number) => (lengths ? lengths.slice(0, i).reduce((sum, value) => sum + value, 0) : 0);
+    const total = lengths ? lengths.reduce((sum, value) => sum + value, 0) : duration;
+    const currentPath = list[index];
+    const videoSrc = currentPath ? convertFileSrc(currentPath) : "";
+
     React.useEffect(() => {
       setPlaying(false);
       setCurrentTime(0);
       setDuration(0);
-      setVideoSrc(videoPath ? convertFileSrc(videoPath) : "");
-    }, [videoPath]);
+      setIndex(0);
+      pendingRef.current = null;
+    }, [list]);
 
-    // Sync the forwarded ref with the internal videoRef
-    React.useEffect(() => {
-      if (!forwardedRef) return;
-      if (typeof forwardedRef === "function") {
-        forwardedRef(videoRef.current);
-      } else {
-        forwardedRef.current = videoRef.current;
+    // Seeks on the combined timeline, switching file when the time falls in another one
+    const seekGlobal = (time: number, autoplay = false) => {
+      let target = 0;
+      let local = Math.max(0, time);
+      if (lengths) {
+        while (target < list.length - 1 && local >= lengths[target]) { local -= lengths[target]; target++; }
       }
-    }, [forwardedRef, videoRef, videoSrc]);
+      setCurrentTime(offsetOf(target) + local);
+      if (target === index) {
+        if (videoRef.current) videoRef.current.currentTime = local;
+        if (autoplay) void videoRef.current?.play();
+      } else {
+        pendingRef.current = { time: local, play: autoplay || playing };
+        setIndex(target);
+      }
+    };
+
+    React.useImperativeHandle(forwardedRef, () => ({
+      seek: (time: number) => seekGlobal(time),
+      pause: () => videoRef.current?.pause(),
+    }));
 
     const handlePlayPause = () => {
       if (playing) {
@@ -54,6 +84,7 @@ const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
     // Ctrl+Space toggles play/pause (plain Space is a valid character in codes)
     React.useEffect(() => {
       const onKeyDown = (e: KeyboardEvent) => {
+        if (useViewStore.getState().view !== "scouting" || e.defaultPrevented || document.querySelector("dialog[open]")) return;
         if (e.code !== "Space" || !e.ctrlKey || !videoPath) return;
         e.preventDefault();
         const video = videoRef.current;
@@ -68,10 +99,7 @@ const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
       return () => window.removeEventListener("keydown", onKeyDown);
     }, [videoPath, videoRef]);
 
-    const handleSeek = (time: number) => {
-      seek(time);
-      setCurrentTime(time);
-    };
+    const handleSeek = (time: number) => seekGlobal(time);
 
     const handlePlaybackRateChange = (rate: number) => {
       setPlaybackRate(rate);
@@ -80,20 +108,32 @@ const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
 
     const handleTimeUpdate = () => {
       if (videoRef.current) {
-        const time = videoRef.current.currentTime;
+        const time = offsetOf(index) + videoRef.current.currentTime;
         setCurrentTime(time);
         onTimeUpdate?.(time);
       }
     };
 
     const handleLoadedMetadata = () => {
-      if (videoRef.current) {
-        setDuration(videoRef.current.duration);
+      const video = videoRef.current;
+      if (!video) return;
+      setDuration(video.duration);
+      video.playbackRate = playbackRate;
+      const pending = pendingRef.current;
+      if (pending) {
+        pendingRef.current = null;
+        video.currentTime = pending.time;
+        if (pending.play) void video.play();
       }
     };
 
     const handleEnded = () => {
-      setPlaying(false);
+      if (index < list.length - 1) {
+        pendingRef.current = { time: 0, play: true };
+        setIndex(index + 1);
+      } else {
+        setPlaying(false);
+      }
     };
 
     const handleError = (e: React.SyntheticEvent<HTMLVideoElement>) => {
@@ -132,10 +172,9 @@ const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
     };
 
     const jumpBy = (delta: number) => {
-      const video = videoRef.current;
-      if (!video) return;
-      const max = Number.isFinite(video.duration) ? video.duration : Infinity;
-      handleSeek(Math.min(Math.max(video.currentTime + delta, 0), max));
+      if (!videoRef.current) return;
+      const max = total > 0 ? total : Infinity;
+      handleSeek(Math.min(Math.max(currentTime + delta, 0), max));
     };
 
     const small = keyboardConfig.jumpSmallSeconds ?? 5;
@@ -164,6 +203,7 @@ const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
     ];
     React.useEffect(() => {
       const onKeyDown = (e: KeyboardEvent) => {
+        if (useViewStore.getState().view !== "scouting" || e.defaultPrevented || document.querySelector("dialog[open]")) return;
         if (e.altKey || e.metaKey || !videoPath) return;
         const shortcut = shortcutsRef.current.find((s) => s.match(e));
         if (!shortcut) return;
@@ -178,18 +218,21 @@ const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
       <div ref={containerRef} className="bg-zinc-900 border-b border-zinc-700 p-3 flex flex-col gap-2 h-full min-h-0">
         {/* Video Element */}
         {videoPath ? (
-          <video
-            ref={videoRef}
-            src={videoSrc}
-            onTimeUpdate={handleTimeUpdate}
-            onLoadedMetadata={handleLoadedMetadata}
-            onEnded={handleEnded}
-            onError={handleError}
-            onClick={handlePlayPause}
-            className="w-full bg-black rounded flex-1 min-h-0 object-contain"
-            onPlay={() => setPlaying(true)}
-            onPause={() => setPlaying(false)}
-          />
+          <div className="relative flex-1 min-h-0 bg-black rounded overflow-hidden">
+            <video
+              ref={videoRef}
+              src={videoSrc}
+              onTimeUpdate={handleTimeUpdate}
+              onLoadedMetadata={handleLoadedMetadata}
+              onEnded={handleEnded}
+              onError={handleError}
+              onClick={handlePlayPause}
+              className="w-full h-full object-contain"
+              onPlay={() => setPlaying(true)}
+              onPause={() => setPlaying(false)}
+            />
+            {overlay}
+          </div>
         ) : (
           <div className="w-full bg-black rounded flex items-center justify-center text-zinc-500 flex-1 min-h-0">
             No video loaded
@@ -211,7 +254,7 @@ const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
             <input
               type="range"
               min="0"
-              max={duration || 0}
+              max={total || 0}
               value={currentTime}
               onChange={(e) => handleSeek(parseFloat(e.target.value))}
               disabled={!videoPath}
@@ -221,7 +264,7 @@ const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
 
           {/* Time Display */}
           <div className="text-xs font-mono text-zinc-300 whitespace-nowrap text-right shrink-0">
-            {formatTime(currentTime)} / {formatTime(duration)}
+            {formatTime(currentTime)} / {formatTime(total)}
           </div>
         </div>
 

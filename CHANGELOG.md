@@ -2,6 +2,19 @@
 
 All notable changes to Scout Trainer are listed here. Each release on GitHub uses the matching section as its description.
 
+## [2.1.0] - 2026-12-10
+
+### Lineup overlay (new)
+- Court overlay at the bottom right of the video showing the players on court (left team blue, right team red, liberos outside the lateral line, a small **S** next to the setter), 60% opaque and fully visible on hover
+- Action codes start with `/` and ignore all key mappings while typed: `/lineup: 15S 8 6 10 4 1 7L 9L 5-1` sets a team's lineup (6 players in international order P1 to P6, `S` setter, `L` libero, optional 5-1 / 4-2 / 6-2, mandatory with two setters); the team is the Left PT or Right PT pressed
+- `/serve` sets who serves (the Left PT or Right PT pressed); a small ball next to the end line shows the serving team
+- `/sub: 5 8`, `/sub: 5 8, 3 4` and `/sub: 5 8 (15s)` (new setter in parentheses) substitute players; liberos can't be substituted
+- Typing `/` in the code input shows an autocomplete list of every command form with a short explanation, narrowing as you type (catalog documented in `COMMANDS.md`)
+- Teams rotate automatically (clockwise) on every side-out; the overlay always follows the video time
+- Lineup, serve and sub codes are saved in the game, listed in the Codes History and can be edited or removed with a right click
+- Eye button on the overlay and a configurable shortcut (default `Ctrl+L`) to show or hide it
+- See `LINEUP_SPEC.md` for the full rules
+
 ## [2.0.0] - 2026-12-09
 
 ### Highlights (new)

@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { AlertTriangle, ArrowLeft, Film, FolderOpen, X } from "lucide-react";
-import { Game } from "../../types/game";
+import { AlertTriangle, ArrowLeft, Film, X } from "lucide-react";
+import { Game, locateVideo as locateFile } from "../../types/game";
 import {
   DEFAULT_OVERLAY,
   DEFAULT_PAD_AFTER,
@@ -10,6 +10,7 @@ import {
   HighlightProject,
   LibraryGame,
   clipKey,
+  clipRange,
 } from "../../types/highlights";
 import { parseCodesLines } from "../../utils/rallies";
 import { pickVideoFile } from "../../utils/videoDialog";
@@ -18,30 +19,19 @@ import ClipPreview from "./ClipPreview";
 import ClipSettings from "./ClipSettings";
 import ClipStrip from "./ClipStrip";
 import ExportDialog from "./ExportDialog";
-import ProjectsDialog from "./ProjectsDialog";
 
 interface HighlightsStudioProps {
+  initialProject: HighlightProject;
   onBack: () => void;
 }
 
-const newProject = (): HighlightProject => ({
-  id: crypto.randomUUID(),
-  name: "New highlights",
-  createdAt: Date.now(),
-  updatedAt: Date.now(),
-  quality: "1080p",
-  clips: [],
-});
-
-const HighlightsStudio: React.FC<HighlightsStudioProps> = ({ onBack }) => {
+const HighlightsStudio: React.FC<HighlightsStudioProps> = ({ initialProject, onBack }) => {
   const [library, setLibrary] = useState<LibraryGame[]>([]);
   const [libraryLoading, setLibraryLoading] = useState(true);
-  const [projects, setProjects] = useState<HighlightProject[]>([]);
-  const [project, setProject] = useState<HighlightProject>(newProject);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [project, setProject] = useState<HighlightProject>(initialProject);
+  const [selectedId, setSelectedId] = useState<string | null>(initialProject.clips[0]?.id ?? null);
   const [reelPlaying, setReelPlaying] = useState(false);
   const [playToken, setPlayToken] = useState(0);
-  const [showProjects, setShowProjects] = useState(false);
   const [showExport, setShowExport] = useState(false);
   const [error, setError] = useState("");
 
@@ -59,7 +49,6 @@ const HighlightsStudio: React.FC<HighlightsStudioProps> = ({ onBack }) => {
     const saved = { ...p, updatedAt: Date.now() };
     dirtyRef.current = false;
     await invoke("save_highlight_project", { project: saved });
-    setProjects((prev) => [saved, ...prev.filter((x) => x.id !== saved.id)]);
   }, []);
 
   const flush = useCallback(async () => {
@@ -80,7 +69,7 @@ const HighlightsStudio: React.FC<HighlightsStudioProps> = ({ onBack }) => {
       const gamesDir = await invoke<string>("get_games_dir");
       const games = await invoke<Game[]>("list_games", { gamesDir });
       const entries = await Promise.all(
-        games.map(async (game): Promise<LibraryGame> => {
+        games.filter((game) => game.scout_type !== "Manual Scout" && game.scout_type !== "Live Scout").map(async (game): Promise<LibraryGame> => {
           try {
             const lines = await invoke<string[]>("read_codes_file", { gamePath: game.path });
             return { game, rallies: parseCodesLines(lines).rallies };
@@ -99,20 +88,19 @@ const HighlightsStudio: React.FC<HighlightsStudioProps> = ({ onBack }) => {
 
   useEffect(() => {
     loadLibrary();
-    invoke<HighlightProject[]>("list_highlight_projects")
-      .then((list) => {
-        setProjects(list);
-        if (list.length > 0) {
-          setProject(list[0]);
-          setSelectedId(list[0].clips[0]?.id ?? null);
-        }
-      })
-      .catch((e) => setError(String(e)));
   }, [loadLibrary]);
 
   const gamesByPath = useMemo(() => new Map(library.map((l) => [l.game.path, l.game])), [library]);
   const clips = project.clips;
   const selectedClip = clips.find((c) => c.id === selectedId) ?? null;
+  const fileFor = useCallback((clip: HighlightClip | null | undefined) => {
+    const game = clip && gamesByPath.get(clip.gamePath);
+    if (!clip || !game) return undefined;
+    const start = clipRange(clip).start;
+    const spot = locateFile(game, start);
+    return spot && { path: spot.path, offset: start - spot.time };
+  }, [gamesByPath]);
+  const selectedFile = fileFor(selectedClip);
   const selectedGame = selectedClip ? gamesByPath.get(selectedClip.gamePath) : undefined;
   const inReel = useMemo(() => new Set(clips.map((c) => clipKey(c.gamePath, c.rallyId))), [clips]);
 
@@ -209,45 +197,13 @@ const HighlightsStudio: React.FC<HighlightsStudioProps> = ({ onBack }) => {
     }
   }, [reelPlaying, clips, selectedId, isMissing]);
 
-  const openProject = async (p: HighlightProject) => {
-    await flush().catch((e) => setError(String(e)));
-    dirtyRef.current = false;
-    setProject(p);
-    setSelectedId(p.clips[0]?.id ?? null);
-    setReelPlaying(false);
-    setShowProjects(false);
-  };
-
-  const createProject = async () => {
-    await flush().catch((e) => setError(String(e)));
-    dirtyRef.current = false;
-    setProject(newProject());
-    setSelectedId(null);
-    setReelPlaying(false);
-    setShowProjects(false);
-  };
-
-  const deleteProject = async (p: HighlightProject) => {
-    try {
-      await invoke("delete_highlight_project", { id: p.id });
-      setProjects((prev) => prev.filter((x) => x.id !== p.id));
-      if (p.id === project.id) {
-        dirtyRef.current = false;
-        setProject(newProject());
-        setSelectedId(null);
-      }
-    } catch (e) {
-      setError(String(e));
-    }
-  };
-
   const exportBlocked = clips.length === 0 || missingClips.length > 0;
 
   return (
     <div className="flex-1 flex flex-col min-h-0">
       <div className="h-12 shrink-0 border-b border-zinc-700 bg-zinc-900 px-4 flex items-center gap-3">
         <button
-          onClick={onBack}
+          onClick={() => void flush().catch((e) => setError(String(e))).then(() => !dirtyRef.current && onBack())}
           className="flex items-center gap-1 text-sm text-zinc-300 hover:text-white px-2 py-1 rounded hover:bg-zinc-800"
         >
           <ArrowLeft size={16} /> Back
@@ -260,15 +216,9 @@ const HighlightsStudio: React.FC<HighlightsStudioProps> = ({ onBack }) => {
           onBlur={() => !project.name.trim() && update((p) => ({ ...p, name: "New highlights" }))}
           aria-label="Reel name"
           maxLength={80}
-          className="min-w-0 w-72 px-2 py-1 bg-transparent border border-transparent hover:border-zinc-600 focus:border-blue-500 rounded text-white font-semibold focus:outline-none"
+          className="min-w-0 w-72 px-2 py-1 bg-transparent border border-transparent hover:border-zinc-600 focus:border-transparent focus:bg-[#3d4a5c] rounded text-white font-semibold focus:outline-none"
         />
         <div className="flex-1" />
-        <button
-          onClick={() => setShowProjects(true)}
-          className="flex items-center gap-2 px-3 py-1.5 text-sm text-zinc-100 rounded hover:bg-zinc-800"
-        >
-          <FolderOpen size={16} /> Reels
-        </button>
         <button
           onClick={() => setShowExport(true)}
           disabled={exportBlocked}
@@ -315,7 +265,8 @@ const HighlightsStudio: React.FC<HighlightsStudioProps> = ({ onBack }) => {
         <main className="flex-1 min-w-0 p-4 flex flex-col min-h-0">
           <ClipPreview
             clip={selectedClip}
-            videoPath={selectedGame?.video_path}
+            videoPath={selectedFile?.path}
+            timeOffset={selectedFile?.offset}
             videoFound={!!selectedGame?.video_found}
             playToken={playToken}
             onClipEnd={handleClipEnd}
@@ -349,22 +300,18 @@ const HighlightsStudio: React.FC<HighlightsStudioProps> = ({ onBack }) => {
         onStopReel={() => setReelPlaying(false)}
       />
 
-      <ProjectsDialog
-        isOpen={showProjects}
-        projects={projects}
-        currentId={project.id}
-        onOpen={openProject}
-        onNew={createProject}
-        onDelete={deleteProject}
-        onClose={() => setShowProjects(false)}
-      />
       <ExportDialog
         isOpen={showExport}
         projectName={project.name}
+        projectId={project.id}
         quality={project.quality}
         clips={clips}
-        videoPathFor={(clip) => gamesByPath.get(clip.gamePath)?.video_path}
+        videoFor={fileFor}
         onQualityChange={(quality) => update((p) => ({ ...p, quality }))}
+        onExported={(path) => update((p) => ({
+          ...p,
+          lastExport: { path, exportedAt: Date.now(), quality: p.quality, clipCount: p.clips.length },
+        }))}
         onClose={() => setShowExport(false)}
       />
     </div>

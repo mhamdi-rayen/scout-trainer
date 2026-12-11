@@ -118,7 +118,7 @@ const ClipSettings: React.FC<ClipSettingsProps> = ({
               onChange={(e) => setOverlay({ customText: e.target.value })}
               placeholder="e.g. Great block!"
               maxLength={60}
-              className="mt-1 w-full px-2 py-1 bg-zinc-900 border border-zinc-600 rounded text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-blue-500"
+              className="mt-1 w-full px-2 py-1 bg-zinc-900 border border-zinc-600 rounded text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-[#3d4a5c] focus:bg-[#3d4a5c]"
             />
           </label>
         </fieldset>

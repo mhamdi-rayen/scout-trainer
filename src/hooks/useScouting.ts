@@ -2,7 +2,9 @@ import { useScoutingStore } from "../stores/scoutingStore";
 import { useGameStore } from "../stores/gameStore";
 import { invoke } from "@tauri-apps/api/core";
 import { Rally, RallyDisplayData } from "../types/rally";
+import { ScoutEvent, Side } from "../types/lineup";
 import { formatTime, ralliesToLines } from "../utils/rallies";
+import { buildEvent, computeTimeline, eventsToLines, stateAtTime } from "../utils/lineup";
 
 export const useScouting = () => {
   const {
@@ -75,17 +77,46 @@ export const useScouting = () => {
     }
   };
 
-  const persistRallies = async (updated: RallyDisplayData[]) => {
+  const persistAll = async (rallies: RallyDisplayData[], events: ScoutEvent[]) => {
     if (!currentGame) return { success: false, error: "No game loaded" };
     try {
       await invoke("write_codes_file", {
         gamePath: currentGame.path,
-        lines: ralliesToLines(updated),
+        lines: [...ralliesToLines(rallies), ...eventsToLines(events)],
       });
       return { success: true };
     } catch (error) {
       return { success: false, error: String(error) };
     }
+  };
+
+  const persistRallies = (updated: RallyDisplayData[]) =>
+    persistAll(updated, useScoutingStore.getState().events);
+
+  // Lineup, serve and sub codes are saved as events instead of rallies
+  const saveEvent = async (time: number, pressedSide: Side) => {
+    const store = useScoutingStore.getState();
+    if (!currentGame || !store.currentCode) return { success: false, error: "Missing code" };
+
+    const others = store.events.filter((e) => e.id !== store.editingEventId);
+    const current = stateAtTime(computeTimeline(store.rallies, others), time);
+    const result = buildEvent(store.currentCode, pressedSide, time, Date.now(), current);
+    if (!result.ok) return { success: false, error: result.error };
+
+    const events = [...others, result.value];
+    const saved = await persistAll(store.rallies, events);
+    if (!saved.success) return saved;
+
+    store.setEvents(events);
+    store.resetForNewRally();
+    return { success: true };
+  };
+
+  const removeEvent = async (eventId: number) => {
+    const store = useScoutingStore.getState();
+    const events = store.events.filter((e) => e.id !== eventId);
+    store.setEvents(events);
+    return persistAll(store.rallies, events);
   };
 
   const toggleSetEnd = (rallyId: number) =>
@@ -103,6 +134,8 @@ export const useScouting = () => {
     setCurrentCode,
     onFirstCharacter,
     saveRally,
+    saveEvent,
+    removeEvent,
     toggleSetEnd,
     removeRally,
   };

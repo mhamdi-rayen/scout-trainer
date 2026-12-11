@@ -18,7 +18,7 @@ interface RallyLibraryProps {
 }
 
 const selectClass =
-  "px-2 py-1 bg-zinc-900 border border-zinc-600 rounded text-sm text-white focus:outline-none focus:border-blue-500";
+  "px-2 py-1 bg-zinc-900 border border-zinc-600 rounded text-sm text-white focus:outline-none focus:border-[#3d4a5c] focus:bg-[#3d4a5c]";
 
 const RallyLibrary: React.FC<RallyLibraryProps> = ({ library, loading, inReel, onAdd, onLocate }) => {
   const [gameFilter, setGameFilter] = useState("all");
@@ -97,7 +97,7 @@ const RallyLibrary: React.FC<RallyLibraryProps> = ({ library, loading, inReel, o
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search codes, e.g. S#"
             aria-label="Search codes"
-            className="w-full pl-7 pr-2 py-1 bg-zinc-900 border border-zinc-600 rounded text-sm text-white placeholder-zinc-500 font-mono focus:outline-none focus:border-blue-500"
+            className="w-full pl-7 pr-2 py-1 bg-zinc-900 border border-zinc-600 rounded text-sm text-white placeholder-zinc-500 font-mono focus:outline-none focus:border-[#3d4a5c] focus:bg-[#3d4a5c]"
           />
         </div>
         <div className="flex gap-2">

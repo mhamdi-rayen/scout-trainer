@@ -24,17 +24,24 @@ Be honest with yourself though: you still need someone experienced to tell you w
 
 ## Screenshots
 
-**Home screen** - open the **Games** menu to start a new game or open a saved one, or go to **Highlights**.
+**Home screen** - **Games** opens the game library. With no saved games, the centered branding stays visible. With games, branding moves above a searchable, month-grouped list; use **New game** or open a saved row.
 
 ![Home screen](screenshots/main.png)
 
-**New game** - pick a video and give the game a name. The video stays where it is; the game only remembers its location. If you later move or rename the video, Scout Trainer asks you to locate it when you open the game.
+**New game** - first create a season under **Management > Seasons** and **Set as current**. Pick a video, give the game a name, and optionally set its game date. New games automatically inherit the current season. The video stays where it is; if moved or renamed, Scout Trainer asks you to locate it when opening the game.
 
 ![New game](screenshots/newgame.png)
 
-**Open game** - resume any previously saved game.
+**Open game** - resume a saved game by clicking its row in **Games**. The image below shows the earlier Open game dialog.
 
 ![Open game](screenshots/opengame.png)
+
+Each game row also has **Delete**, which opens a confirmation before permanently
+removing its game folder. Source videos outside that folder are kept.
+
+All in-app dialogs, including Settings and confirmations, can be dragged by their
+headers without separate handles. Focus a header and use arrows to move 10px, or
+Shift + arrows for 1px. Dialogs stay inside the window and recenter when reopened.
 
 **Scouting** - the video player with slow-motion and jump controls, the code input, and the rally history with the live score.
 
@@ -46,7 +53,7 @@ Be honest with yourself though: you still need someone experienced to tell you w
 
 ## Highlights
 
-Click **Highlights** in the top menu to open the studio and turn rallies into a highlight video:
+Click **Highlights** in the top menu to see the current season's reels as cards, with a **New highlight** button. Opening a card or creating a new reel opens the studio, where you turn rallies into a highlight video (Back returns to the cards). In every list screen (Games, Seasons, Teams, Highlights) **Ctrl + +** does the same as the "New ..." button.
 
 1. **Rally library** (left) - every game with its rallies. Filter by game, code, set or the team that won the point. Double-click a rally (or tick several and click "Add selected") to add it to the reel.
 2. **Preview** (center) - plays the selected clip with the code shown at the bottom of the video.
@@ -64,9 +71,15 @@ Reels are saved automatically; open, create or delete them from **Reels**. Video
 - Rally history (newest first) with live score, set tracking and "Set End" marks
 - Click any rally to jump straight to that moment in the video
 - Right-click a rally to mark/unmark end of set or remove it
-- Games and settings are saved in `Documents\ScoutTrainer`
+- Scouting data is saved in `Documents\ScoutTrainer`: teams, seasons, settings, games, highlights and exports. Browser cache and export scratch files use Windows application cache instead.
+- Reusable teams and seasons are saved as `teams.json` and `seasons.json` in that folder; new-game date/season metadata lives beside its `codes.txt`
+- **Management > Teams** manages reusable players/staff; `/Team` copies these rosters and only updates the library with explicit opt-in
 - Highlights studio: pick rallies from any game, preview them with the code overlay and export one MP4 video
-- Opens maximized; the top menu has **Games** (New / Open / Close Game) and **Highlights**
+- Opens maximized; navigation has **Games**, **Highlights**, **Report** (not yet available), **Management** (Seasons / Teams), **Settings**, and Help. A loaded game's name returns to scouting; its close icon unloads it.
+- The current season is always visible in the middle of the menu bar, before any loaded game name. With no current season selected, it shows **Season: Not selected**. Click it to pick from the 5 latest seasons (by start date, then most recently created); choosing one sets it as current, same as Management > Seasons.
+- **Games** shows only the current season's games. Change it with **Management > Seasons > Set as current**; switching closes an open game from another season and returns to Games. A failed save keeps the current season/game unchanged.
+- **Teams** belong to a season too: Management > Teams and the `/Team` saved-team picker list only the current season's teams, and new teams join it automatically (a current season is required). Teams saved earlier are attached to the current season the first time it is set.
+- Existing games without a season are attached to the current season once when the library loads, preserving their other data. Already assigned games are never reassigned. **Highlights** continues to show games from every season.
 
 ### Shortcuts
 
@@ -85,12 +98,23 @@ Typing anywhere focuses the code input.
 ```
 Documents\ScoutTrainer\
 ├── settings.json
+├── teams.json
+├── seasons.json
 ├── games\<timestamp>_<id>_<name>\
-│   └── codes.txt        (line 1: video path, then one JSON line per rally / set end)
-└── highlights\<id>.json (saved highlight reels)
+│   ├── codes.txt          (video path, then JSON rally / set-end records)
+│   └── game-metadata.json (game date and season snapshot)
+├── highlights\<id>.json   (saved highlight reels)
+└── exports\              (exported highlight videos)
 ```
 
-Exported highlight videos are saved wherever you choose.
+Settings displays the resolved data folder. Export dialogs default to `exports`;
+destinations outside that folder are rejected. Source videos remain wherever you
+selected them and are not copied. No existing scouting data is moved, imported from
+AppData, or deleted. Empty `teams.json` and `seasons.json` files are created on
+startup if absent; existing files are never replaced during initialization.
+Missing settings use defaults. Files already in Documents remain available.
+Only runtime data (WebView browser cache and export scratch files) uses
+`%LOCALAPPDATA%\com.scouttrainer.app\cache`; it is not stored with scouting data.
 
 ## Getting started (development)
 

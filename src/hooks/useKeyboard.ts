@@ -1,19 +1,22 @@
 import { useEffect } from "react";
 import { useSettingsStore } from "../stores/settingsStore";
 import { KeyboardMapping } from "../types/keyboard";
+import { isEventTyping } from "../utils/lineup";
+import { useViewStore } from "../stores/viewStore";
 
 export const useKeyboard = (onMappingTriggered: (mapping: KeyboardMapping) => void) => {
   const keyboardConfig = useSettingsStore((state) => state.keyboardConfig);
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
+      if (useViewStore.getState().view !== "scouting" || event.defaultPrevented || document.querySelector("dialog[open]")) return;
       const target = event.target as HTMLElement;
       if (event.ctrlKey || event.metaKey || event.altKey) return;
       const inOtherField =
         (target.tagName === "INPUT" &&
           target.getAttribute("type") !== "range" &&
           !target.hasAttribute("data-scouting-input")) ||
-        target.tagName === "TEXTAREA";
+        target.tagName === "TEXTAREA" || target.tagName === "SELECT";
       if (inOtherField) return;
 
       const key = event.key.toLowerCase();
@@ -31,7 +34,8 @@ export const useKeyboard = (onMappingTriggered: (mapping: KeyboardMapping) => vo
         return;
       }
 
-      // Check regular mappings
+      // Check regular mappings (not while typing a lineup, serve or sub code)
+      if (target instanceof HTMLInputElement && isEventTyping(target.value)) return;
       const mapping = keyboardConfig.mappings.find(
         (m) => m.source.toLowerCase() === key
       );

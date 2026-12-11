@@ -46,6 +46,13 @@ export const OUTPUT_SIZES: Record<ExportQuality, { width: number; height: number
   "720p": { width: 1280, height: 720 },
 };
 
+export interface LastExport {
+  path: string;
+  exportedAt: number;
+  quality: ExportQuality;
+  clipCount: number;
+}
+
 export interface HighlightProject {
   id: string;
   name: string;
@@ -53,6 +60,8 @@ export interface HighlightProject {
   updatedAt: number;
   quality: ExportQuality;
   clips: HighlightClip[];
+  seasonId?: string;
+  lastExport?: LastExport;
 }
 
 export interface LibraryGame {

@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 use std::fs::OpenOptions;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use super::filesystem::game_directory;
 
 /// codes.txt layout: the first line is the path of the match video, every other line is a JSON record.
 /// Games created before 1.4.1 have no video line; their video was copied into the game folder.
@@ -75,10 +76,11 @@ pub struct SetEnd {
 
 #[tauri::command]
 pub async fn append_rally(
+    app: tauri::AppHandle,
     game_path: String,
     rally: Rally,
 ) -> Result<(), String> {
-    let codes_file = PathBuf::from(&game_path).join("codes.txt");
+    let codes_file = game_directory(&app, &game_path)?.join("codes.txt");
     
     let json_line = serde_json::to_string(&rally)
         .map_err(|e| format!("Failed to serialize rally: {}", e))?;
@@ -97,10 +99,11 @@ pub async fn append_rally(
 
 #[tauri::command]
 pub async fn append_set_end(
+    app: tauri::AppHandle,
     game_path: String,
     set: u32,
 ) -> Result<(), String> {
-    let codes_file = PathBuf::from(&game_path).join("codes.txt");
+    let codes_file = game_directory(&app, &game_path)?.join("codes.txt");
     
     let set_end = SetEnd {
         set_end_type: "set_end".to_string(),
@@ -123,10 +126,14 @@ pub async fn append_set_end(
 }
 
 #[tauri::command]
-pub async fn write_codes_file(game_path: String, lines: Vec<String>) -> Result<(), String> {
-    let game_path = PathBuf::from(&game_path);
-    let video = read_codes(&game_path)?.video;
-    write_codes(&game_path, video.as_deref(), &lines)
+pub async fn write_codes_file(app: tauri::AppHandle, game_path: String, lines: Vec<String>) -> Result<(), String> {
+    let game_path = game_directory(&app, &game_path)?;
+    replace_codes(&game_path, &lines)
+}
+
+fn replace_codes(game_path: &Path, lines: &[String]) -> Result<(), String> {
+    let video = read_codes(game_path)?.video;
+    write_codes(game_path, video.as_deref(), lines)
 }
 
 /// Returns the rally and set-end records, without the video line.
@@ -152,7 +159,7 @@ mod tests {
         write_codes(&dir, Some(video), &[]).unwrap();
 
         let lines = vec![r#"{"type":"rally","id":1}"#.to_string()];
-        tauri::async_runtime::block_on(write_codes_file(dir.to_string_lossy().into(), lines.clone())).unwrap();
+        replace_codes(&dir, &lines).unwrap();
 
         let codes = read_codes(&dir).unwrap();
         assert_eq!(codes.video.as_deref(), Some(video));

@@ -1,10 +1,13 @@
 import { create } from "zustand";
 import { RallyDisplayData } from "../types/rally";
+import { ScoutEvent } from "../types/lineup";
 import { recomputeRallies } from "../utils/rallies";
 
 interface ScoutingStore {
   currentCode: string;
   rallies: RallyDisplayData[];
+  events: ScoutEvent[];
+  editingEventId: number | null;
   leftScore: number;
   rightScore: number;
   currentSet: number;
@@ -12,6 +15,8 @@ interface ScoutingStore {
   
   setCurrentCode: (code: string) => void;
   setRallies: (rallies: RallyDisplayData[]) => void;
+  setEvents: (events: ScoutEvent[]) => void;
+  setEditingEventId: (id: number | null) => void;
   addRally: (rally: RallyDisplayData) => void;
   setScores: (left: number, right: number) => void;
   setCurrentSet: (set: number) => void;
@@ -26,6 +31,8 @@ interface ScoutingStore {
 export const useScoutingStore = create<ScoutingStore>((set, get) => ({
   currentCode: "",
   rallies: [],
+  events: [],
+  editingEventId: null,
   leftScore: 0,
   rightScore: 0,
   currentSet: 1,
@@ -33,14 +40,25 @@ export const useScoutingStore = create<ScoutingStore>((set, get) => ({
   
   setCurrentCode: (code) => set({ currentCode: code }),
   setRallies: (rallies) => set({ rallies }),
+  setEvents: (events) => set({ events }),
+  setEditingEventId: (id) => set({ editingEventId: id }),
   addRally: (rally) => set((state) => ({ rallies: [...state.rallies, rally] })),
   setScores: (left, right) => set({ leftScore: left, rightScore: right }),
   setCurrentSet: (set_num) => set({ currentSet: set_num }),
   setRallyStartTimestamp: (timestamp) => set({ rallyStartTimestamp: timestamp }),
-  resetForNewRally: () => set({ currentCode: "", rallyStartTimestamp: null }),
+  resetForNewRally: () => set({ currentCode: "", rallyStartTimestamp: null, editingEventId: null }),
   resetForNewSet: () => set({ leftScore: 0, rightScore: 0, currentCode: "", rallyStartTimestamp: null }),
   reset: () =>
-    set({ rallies: [], leftScore: 0, rightScore: 0, currentSet: 1, currentCode: "", rallyStartTimestamp: null }),
+    set({
+      rallies: [],
+      events: [],
+      editingEventId: null,
+      leftScore: 0,
+      rightScore: 0,
+      currentSet: 1,
+      currentCode: "",
+      rallyStartTimestamp: null,
+    }),
   toggleSetEnd: (id) => {
     const toggled = get().rallies.map((r) => (r.id === id ? { ...r, set_end: !r.set_end } : r));
     const { rallies, leftScore, rightScore, currentSet } = recomputeRallies(toggled);

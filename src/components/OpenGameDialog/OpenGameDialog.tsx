@@ -1,11 +1,10 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { useGameStore } from "../../stores/gameStore";
-import { useScoutingStore } from "../../stores/scoutingStore";
 import { Game } from "../../types/game";
 import { X } from "lucide-react";
-import { parseCodesLines } from "../../utils/rallies";
+import { restoreGame } from "../../utils/openGame";
 import { pickVideoFile } from "../../utils/videoDialog";
+import { useDraggable } from "../../hooks/useDraggable";
 
 interface OpenGameDialogProps {
   isOpen: boolean;
@@ -18,10 +17,11 @@ const OpenGameDialog: React.FC<OpenGameDialogProps> = ({ isOpen, onClose }) => {
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
   const [missingVideoGame, setMissingVideoGame] = useState<Game | null>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const drag = useDraggable(dialogRef, "viewport", isOpen);
+  const missingVideoRef = useRef<HTMLDivElement>(null);
+  const missingVideoDrag = useDraggable(missingVideoRef, "viewport", isOpen && Boolean(missingVideoGame));
   
-  const setCurrentGame = useGameStore((state) => state.setCurrentGame);
-  const { setRallies, setScores, setCurrentSet, reset: resetScouting } = useScoutingStore();
-
   useEffect(() => {
     if (isOpen) {
       setSearch("");
@@ -85,18 +85,7 @@ const OpenGameDialog: React.FC<OpenGameDialogProps> = ({ isOpen, onClose }) => {
 
   const loadGame = async (game: Game) => {
     try {
-      // Load codes history
-      const codesLines = await invoke<string[]>("read_codes_file", {
-        gamePath: game.path,
-      });
-
-      const restored = parseCodesLines(codesLines);
-      resetScouting();
-      setCurrentGame({ ...game, videoPath: game.video_path });
-      setRallies(restored.rallies);
-      setScores(restored.leftScore, restored.rightScore);
-      setCurrentSet(restored.currentSet);
-
+      await restoreGame(game);
       onClose();
     } catch (err) {
       setError(`Failed to open game: ${err}`);
@@ -121,19 +110,25 @@ const OpenGameDialog: React.FC<OpenGameDialogProps> = ({ isOpen, onClose }) => {
 
   return (
     <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-      <div className="bg-zinc-800 rounded-lg shadow-xl w-[500px] max-h-[600px] p-6 border border-zinc-700 flex flex-col">
-        <div className="flex justify-between items-center mb-4">
-          <h2 className="text-xl font-bold text-white">Open Game</h2>
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="open-game-title"
+        onKeyDown={(event) => event.stopPropagation()}
+        style={{ ...drag.style, maxHeight: "min(600px, calc(100dvh - 24px))" }}
+        className="draggable-dialog w-[500px] flex flex-col">
+        <div className="dialog-drag-header flex justify-between items-center mb-4" {...drag.pointerHandlers}
+          data-dragging={drag.dragging} tabIndex={0} onKeyDown={drag.onKeyDown}
+          title="Drag to move; focus the header and use arrow keys to move 10px, Shift + arrows for 1px">
+          <h2 id="open-game-title" className="text-xl font-bold text-white">Open Game</h2>
           <button
             onClick={onClose}
-            className="text-zinc-400 hover:text-white transition-colors"
+            aria-label="Close open game dialog"
+            className="command-button command-icon-button"
           >
             <X size={20} />
           </button>
         </div>
 
         {error && (
-          <div className="mb-4 p-3 bg-red-900/50 border border-red-700 rounded text-red-200 text-sm">
+          <div className="dialog-alert mb-4 text-sm">
             {error}
           </div>
         )}
@@ -144,7 +139,7 @@ const OpenGameDialog: React.FC<OpenGameDialogProps> = ({ isOpen, onClose }) => {
           onChange={(e) => setSearch(e.target.value)}
           placeholder="Search by game title..."
           autoFocus
-          className="mb-3 w-full px-3 py-2 bg-zinc-900 border border-zinc-600 rounded text-white placeholder-zinc-500 focus:outline-none focus:border-blue-500"
+          className="dialog-input mb-3"
         />
 
         <div className="max-h-[290px] overflow-y-auto pr-1">
@@ -160,7 +155,7 @@ const OpenGameDialog: React.FC<OpenGameDialogProps> = ({ isOpen, onClose }) => {
                 <button
                   key={game.id}
                   onClick={() => handleOpenGame(game)}
-                  className="w-full text-left p-3 bg-zinc-700 hover:bg-zinc-600 rounded border border-zinc-600 transition-colors group cursor-pointer"
+                  className="dialog-list-item w-full text-left group cursor-pointer"
                   style={{ pointerEvents: "auto" }}
                 >
                   <div className="font-semibold text-white group-hover:text-blue-300">
@@ -175,10 +170,10 @@ const OpenGameDialog: React.FC<OpenGameDialogProps> = ({ isOpen, onClose }) => {
           )}
         </div>
 
-        <div className="flex gap-3 pt-4 border-t border-zinc-700">
+        <div className="flex gap-3 pt-4">
           <button
             onClick={onClose}
-            className="flex-1 px-4 py-2 bg-zinc-700 hover:bg-zinc-600 text-white rounded transition-colors"
+            className="command-button flex-1"
           >
             Close
           </button>
@@ -188,13 +183,19 @@ const OpenGameDialog: React.FC<OpenGameDialogProps> = ({ isOpen, onClose }) => {
       {missingVideoGame && (
         <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-[60]">
           <div
+            ref={missingVideoRef}
+            onKeyDown={(event) => event.stopPropagation()}
+            style={missingVideoDrag.style}
             role="alertdialog"
             aria-modal="true"
             aria-labelledby="missing-video-title"
             aria-describedby="missing-video-desc"
-            className="bg-zinc-800 rounded-lg shadow-xl w-[440px] p-6 border border-amber-600"
+            className="draggable-dialog dialog-warning w-[440px]"
           >
-            <h3 id="missing-video-title" className="text-lg font-bold text-white mb-2">
+            <h3 id="missing-video-title" className="dialog-drag-header text-lg font-bold text-white mb-2"
+              {...missingVideoDrag.pointerHandlers} data-dragging={missingVideoDrag.dragging} tabIndex={0}
+              onKeyDown={missingVideoDrag.onKeyDown}
+              title="Drag to move; focus the header and use arrow keys to move 10px, Shift + arrows for 1px">
               Video not found
             </h3>
             <div id="missing-video-desc" className="text-sm text-zinc-300 space-y-2">
@@ -211,14 +212,14 @@ const OpenGameDialog: React.FC<OpenGameDialogProps> = ({ isOpen, onClose }) => {
             <div className="flex gap-3 pt-5">
               <button
                 onClick={handleCancelLocate}
-                className="flex-1 px-4 py-2 bg-zinc-700 hover:bg-zinc-600 text-white rounded transition-colors"
+                className="command-button flex-1"
               >
                 Cancel
               </button>
               <button
                 onClick={handleLocateVideo}
                 autoFocus
-                className="flex-1 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded transition-colors font-medium"
+                className="command-button command-primary flex-1 font-medium"
               >
                 Locate video...
               </button>
